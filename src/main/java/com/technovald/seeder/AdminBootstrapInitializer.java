@@ -96,6 +96,7 @@ public class AdminBootstrapInitializer implements CommandLineRunner {
                 .rol(RolUsuario.ADMIN)
                 .persona(personaAdmin)
                 .activo(true)
+                .emailVerificado(true)
                 .tokenVersion(0)
                 .build();
         usuarioRepository.save(usuarioAdmin);

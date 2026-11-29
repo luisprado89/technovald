@@ -3,8 +3,8 @@ package com.technovald.controller;
 import com.technovald.dto.request.BajaCuentaClienteRequest;
 import com.technovald.dto.request.ClienteRegistroRequest;
 import com.technovald.dto.request.ClienteUpdateRequest;
-import com.technovald.dto.response.ClienteRegistroResponse;
 import com.technovald.dto.response.ClienteResponse;
+import com.technovald.dto.response.RegistroPendienteResponse;
 import com.technovald.service.ClienteService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -49,23 +49,20 @@ public class ClienteController {
     /**
      * Registra un cliente nuevo.
      *
-     * <p>
-     * Es una ruta pública: quien se registra todavía no tiene credenciales con
-     * las que autenticarse. Devuelve {@code 201} sin cabecera {@code Location}
-     * porque todavía no existe un endpoint que consulte un cliente por su id:
-     * apuntar a una ruta que responde 404 sería peor que no apuntar a ninguna.
-     * </p>
+     * <p>Es una ruta pública. La cuenta queda pendiente de activación: el
+     * cliente recibe un código por correo y no se devuelve ninguna contraseña.
+     * Responde {@code 201} sin cabecera {@code Location}.</p>
      *
      * @param clienteRegistroRequest datos personales del cliente.
-     * @return las credenciales generadas y el token del cliente creado.
+     * @return el estado del alta y el username generado.
      */
     @PostMapping("/register")
-    public ResponseEntity<ClienteRegistroResponse> registerCliente(
+    public ResponseEntity<RegistroPendienteResponse> registerCliente(
             @Valid @RequestBody ClienteRegistroRequest clienteRegistroRequest) {
 
-        ClienteRegistroResponse clienteRegistroResponse = clienteService.registerCliente(clienteRegistroRequest);
+        RegistroPendienteResponse registro = clienteService.registerCliente(clienteRegistroRequest);
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(clienteRegistroResponse);
+        return ResponseEntity.status(HttpStatus.CREATED).body(registro);
     }
 
     /**

@@ -4,11 +4,12 @@ import com.technovald.dto.request.BajaCuentaClienteRequest;
 import com.technovald.dto.request.ClienteRegistroRequest;
 import com.technovald.dto.request.ClienteUpdateRequest;
 import com.technovald.dto.response.ClienteAdminResponse;
-import com.technovald.dto.response.ClienteRegistroResponse;
 import com.technovald.dto.response.ClienteResponse;
+import com.technovald.dto.response.RegistroPendienteResponse;
 import com.technovald.entity.Cliente;
 import com.technovald.entity.Persona;
 import com.technovald.entity.Usuario;
+import com.technovald.enums.PropositoCodigo;
 import com.technovald.enums.RolUsuario;
 import com.technovald.exception.BusinessRuleException;
 import com.technovald.exception.ResourceNotFoundException;
@@ -18,8 +19,7 @@ import com.technovald.repository.mysql.ClienteRepository;
 import com.technovald.repository.mysql.PersonaRepository;
 import com.technovald.repository.mysql.UsuarioRepository;
 import com.technovald.security.CredentialGenerator;
-import com.technovald.security.CustomUserDetailsService;
-import com.technovald.security.JwtService;
+import com.technovald.service.AuthCodeService;
 import com.technovald.service.ClienteService;
 import com.technovald.service.EmailService;
 import lombok.RequiredArgsConstructor;
@@ -33,16 +33,15 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Implementación de {@link ClienteService}.
  *
  * <p>
  * El alta es transaccional: persona, usuario y perfil de cliente se guardan en
- * la misma transacción, así que un fallo a mitad no deja un cliente a medias.
- * La generación de credenciales se delega en {@link CredentialGenerator} y el
- * hash en el {@link PasswordEncoder} de Spring Security: la contraseña en
- * claro no se persiste ni se escribe en el log.
+ * la misma transacción. La cuenta nace pendiente de activación y recibe un
+ * código por correo; no se devuelve ninguna contraseña.
  * </p>
  */
 @Service
@@ -59,28 +58,20 @@ public class ClienteServiceImpl implements ClienteService {
     private final CredentialGenerator credentialGenerator;
     private final PasswordEncoder passwordEncoder;
 
-    private final CustomUserDetailsService customUserDetailsService;
-    private final JwtService jwtService;
+    private final AuthCodeService authCodeService;
     private final EmailService emailService;
-
     /**
-     * <p>Pasos:</p>
-     * <ol>
-     *     <li>Normaliza DNI (mayúsculas) y email (minúsculas).</li>
-     *     <li>Comprueba que ni el DNI ni el email estén ya registrados.</li>
-     *     <li>Persiste la persona.</li>
-     *     <li>Genera un username libre y una contraseña aleatoria.</li>
-     *     <li>Persiste el usuario con rol {@code CLIENTE} y el hash BCrypt.</li>
-     *     <li>Persiste el perfil de cliente.</li>
-     *     <li>Emite un token JWT para el cliente recién creado.</li>
-     * </ol>
+     * Registra un cliente pendiente de activación.
+     *
+     * <p>La cuenta nace inactiva y con una contraseña aleatoria que no se
+     * comunica. El usuario la activa con el código que recibe por correo.</p>
      *
      * @throws BusinessRuleException si el DNI o el email ya existen, o si no se
      *                               consigue un username libre.
      */
     @Override
     @Transactional
-    public ClienteRegistroResponse registerCliente(ClienteRegistroRequest clienteRegistroRequest) {
+    public RegistroPendienteResponse registerCliente(ClienteRegistroRequest clienteRegistroRequest) {
 
         String dni = clienteRegistroRequest.getDni().trim().toUpperCase(Locale.ROOT);
         String email = clienteRegistroRequest.getEmail().trim().toLowerCase(Locale.ROOT);
@@ -104,14 +95,18 @@ public class ClienteServiceImpl implements ClienteService {
 
         String username = credentialGenerator.generateUsername(
                 persona.getNombre(), persona.getApellido(), usuarioRepository::existsByUsername);
-        String passwordInicial = credentialGenerator.generatePassword();
 
+        /*
+         * Contraseña inservible: la cuenta no puede entrar hasta que el usuario
+         * fije la suya al activarla.
+         */
         Usuario usuario = Usuario.builder()
                 .username(username)
-                .password(passwordEncoder.encode(passwordInicial))
+                .password(passwordEncoder.encode(UUID.randomUUID().toString()))
                 .rol(RolUsuario.CLIENTE)
                 .persona(persona)
-                .activo(true)
+                .activo(false)
+                .emailVerificado(false)
                 .tokenVersion(0)
                 .build();
         usuarioRepository.save(usuario);
@@ -129,25 +124,20 @@ public class ClienteServiceImpl implements ClienteService {
                 .build();
         clienteRepository.save(cliente);
 
-        log.info("Cliente registrado: username '{}' (cliente id {})", username, cliente.getId());
+        String codigo = authCodeService.emitir(usuario, PropositoCodigo.ACTIVACION_CUENTA);
+        emailService.sendActivationCodeEmail(email, username, persona.getNombre(), codigo);
 
-        /*
-         * El token se emite por el mismo camino que el login (el
-         * CustomUserDetailsService construye las autoridades), para que el rol
-         * del claim y el de una sesión normal no puedan divergir. La version de
-         * credenciales se lee de la fila recién insertada, en esta misma
-         * transacción.
-         */
-        String token = jwtService.generateToken(customUserDetailsService.loadUserByUsername(username));
+        log.info("Cliente registrado pendiente de activación: username '{}' (cliente id {})",
+                username, cliente.getId());
 
-        return ClienteRegistroResponse.builder()
+        return RegistroPendienteResponse.builder()
                 .id(cliente.getId())
                 .nombre(persona.getNombre())
                 .apellido(persona.getApellido())
                 .username(username)
-                .passwordInicial(passwordInicial)
                 .rol(usuario.getRol().name())
-                .token(token)
+                .estado(RegistroPendienteResponse.ESTADO_PENDIENTE)
+                .mensaje(RegistroPendienteResponse.MENSAJE)
                 .build();
     }
 

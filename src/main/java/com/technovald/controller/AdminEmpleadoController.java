@@ -2,8 +2,8 @@ package com.technovald.controller;
 
 import com.technovald.dto.request.EmpleadoRegistroRequest;
 import com.technovald.dto.request.EmpleadoUpdateRequest;
-import com.technovald.dto.response.EmpleadoRegistroResponse;
 import com.technovald.dto.response.EmpleadoResponse;
+import com.technovald.dto.response.RegistroPendienteResponse;
 import com.technovald.service.EmpleadoService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -41,27 +41,24 @@ public class AdminEmpleadoController {
     private final EmpleadoService empleadoService;
 
     /**
-     * Da de alta un empleado y devuelve sus credenciales iniciales.
+     * Da de alta un empleado pendiente de activación.
      *
-     * <p>
-     * Responde {@code 201} con la cabecera {@code Location} apuntando a
-     * {@code GET /api/admin/empleados/{id}}, que existe: la respuesta no apunta
-     * a una ruta que todavía no se puede consultar.
-     * </p>
+     * <p>Responde {@code 201} con la cabecera {@code Location} apuntando a
+     * {@code GET /api/admin/empleados/{id}}. El empleado recibe un código por
+     * correo; no se devuelve ninguna contraseña.</p>
      *
      * @param empleadoRegistroRequest datos personales y rol del empleado.
-     * @return las credenciales generadas y el rol del empleado creado.
+     * @return el estado del alta y el username generado.
      */
     @PostMapping
-    public ResponseEntity<EmpleadoRegistroResponse> createEmpleado(
+    public ResponseEntity<RegistroPendienteResponse> createEmpleado(
             @Valid @RequestBody EmpleadoRegistroRequest empleadoRegistroRequest) {
 
-        EmpleadoRegistroResponse empleadoRegistroResponse =
-                empleadoService.createEmpleado(empleadoRegistroRequest);
+        RegistroPendienteResponse registro = empleadoService.createEmpleado(empleadoRegistroRequest);
 
         return ResponseEntity
-                .created(URI.create("/api/admin/empleados/" + empleadoRegistroResponse.getId()))
-                .body(empleadoRegistroResponse);
+                .created(URI.create("/api/admin/empleados/" + registro.getId()))
+                .body(registro);
     }
 
     /**
@@ -132,16 +129,17 @@ public class AdminEmpleadoController {
     }
 
     /**
-     * Resetea la contraseña de un empleado.
+     * Emite un código de reseteo y lo envía al correo del empleado.
      *
-     * <p>Genera una contraseña temporal aleatoria, invalida los tokens anteriores
-     * e informa al administrador para que se la entregue al empleado.</p>
+     * <p>No devuelve contraseña: el empleado fija la suya al canjear el
+     * código.</p>
      *
      * @param id identificador del empleado.
-     * @return las nuevas credenciales generadas (username y contraseña temporal).
+     * @return respuesta vacía (204).
      */
     @PostMapping("/{id}/reset-password")
-    public ResponseEntity<EmpleadoRegistroResponse> resetPassword(@PathVariable Long id) {
-        return ResponseEntity.ok(empleadoService.resetPassword(id));
+    public ResponseEntity<Void> resetPassword(@PathVariable Long id) {
+        empleadoService.resetPassword(id);
+        return ResponseEntity.noContent().build();
     }
 }

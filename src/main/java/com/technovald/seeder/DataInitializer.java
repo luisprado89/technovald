@@ -224,6 +224,7 @@ public class DataInitializer implements CommandLineRunner {
                     .rol(RolUsuario.CLIENTE)
                     .persona(persona)
                     .activo(true)
+                    .emailVerificado(true)
                     .tokenVersion(0)
                     .build());
             persona.setUsuario(usuario);
@@ -268,6 +269,7 @@ public class DataInitializer implements CommandLineRunner {
                     .rol(RolUsuario.TRABAJADOR)
                     .persona(persona)
                     .activo(true)
+                    .emailVerificado(true)
                     .tokenVersion(0)
                     .build());
             persona.setUsuario(usuario);

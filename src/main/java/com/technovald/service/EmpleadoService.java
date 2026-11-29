@@ -2,8 +2,8 @@ package com.technovald.service;
 
 import com.technovald.dto.request.EmpleadoRegistroRequest;
 import com.technovald.dto.request.EmpleadoUpdateRequest;
-import com.technovald.dto.response.EmpleadoRegistroResponse;
 import com.technovald.dto.response.EmpleadoResponse;
+import com.technovald.dto.response.RegistroPendienteResponse;
 
 import java.util.List;
 
@@ -23,19 +23,17 @@ public interface EmpleadoService {
     /**
      * Da de alta un empleado con el rol indicado.
      *
-     * <p>
-     * Crea la persona, su usuario con el rol recibido y su perfil de empleado,
-     * y devuelve las credenciales generadas. No emite token: quien llama ya
-     * está autenticado.
-     * </p>
+     * <p>Crea la persona, su usuario y su perfil de empleado. La cuenta queda
+     * pendiente de activación y recibe un código por correo. No emite token:
+     * quien llama ya está autenticado.</p>
      *
      * @param empleadoRegistroRequest datos personales y rol del empleado.
-     * @return las credenciales iniciales y el rol del empleado creado.
+     * @return el estado del alta y el username generado.
      * @throws com.technovald.exception.BusinessRuleException si el rol no es
      *         {@code ADMIN} ni {@code TRABAJADOR}, o si el DNI o el email ya
      *         existen.
      */
-    EmpleadoRegistroResponse createEmpleado(EmpleadoRegistroRequest empleadoRegistroRequest);
+    RegistroPendienteResponse createEmpleado(EmpleadoRegistroRequest empleadoRegistroRequest);
 
     /**
      * Devuelve el directorio completo de empleados, ordenado por id.
@@ -74,9 +72,9 @@ public interface EmpleadoService {
     void reactivarEmpleado(Long id);
 
     /**
-     * Genera una contraseña temporal, guarda su hash e invalida los tokens.
+     * Emite un código de reseteo y lo envía al correo del empleado.
      *
-     * @return las credenciales nuevas para que el administrador las entregue.
+     * @param id identificador del empleado.
      */
-    EmpleadoRegistroResponse resetPassword(Long id);
+    void resetPassword(Long id);
 }

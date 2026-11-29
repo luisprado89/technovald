@@ -2,11 +2,12 @@ package com.technovald.service.impl;
 
 import com.technovald.dto.request.EmpleadoRegistroRequest;
 import com.technovald.dto.request.EmpleadoUpdateRequest;
-import com.technovald.dto.response.EmpleadoRegistroResponse;
 import com.technovald.dto.response.EmpleadoResponse;
+import com.technovald.dto.response.RegistroPendienteResponse;
 import com.technovald.entity.Empleado;
 import com.technovald.entity.Persona;
 import com.technovald.entity.Usuario;
+import com.technovald.enums.PropositoCodigo;
 import com.technovald.enums.RolUsuario;
 import com.technovald.exception.BusinessRuleException;
 import com.technovald.exception.ResourceNotFoundException;
@@ -16,6 +17,8 @@ import com.technovald.repository.mysql.EmpleadoRepository;
 import com.technovald.repository.mysql.PersonaRepository;
 import com.technovald.repository.mysql.UsuarioRepository;
 import com.technovald.security.CredentialGenerator;
+import com.technovald.service.AuthCodeService;
+import com.technovald.service.EmailService;
 import com.technovald.service.EmpleadoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,16 +28,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Implementación de {@link EmpleadoService}.
  *
  * <p>
  * El alta es transaccional: persona, usuario y perfil de empleado se guardan en
- * la misma transacción, así que un fallo a mitad no deja un empleado a medias.
- * La generación de credenciales se delega en {@link CredentialGenerator} y el
- * hash en el {@link PasswordEncoder}: la contraseña en claro no se persiste ni
- * se escribe en el log.
+ * la misma transacción. La cuenta nace pendiente de activación y recibe un
+ * código por correo; no se devuelve ninguna contraseña.
  * </p>
  */
 @Service
@@ -50,6 +52,8 @@ public class EmpleadoServiceImpl implements EmpleadoService {
     private final EmpleadoMapper empleadoMapper;
     private final CredentialGenerator credentialGenerator;
     private final PasswordEncoder passwordEncoder;
+    private final AuthCodeService authCodeService;
+    private final EmailService emailService;
 
     /**
      * Da de alta un empleado con el rol recibido ({@code ADMIN} o
@@ -63,7 +67,7 @@ public class EmpleadoServiceImpl implements EmpleadoService {
      */
     @Override
     @Transactional
-    public EmpleadoRegistroResponse createEmpleado(EmpleadoRegistroRequest empleadoRegistroRequest) {
+    public RegistroPendienteResponse createEmpleado(EmpleadoRegistroRequest empleadoRegistroRequest) {
 
         String dni = empleadoRegistroRequest.getDni().trim().toUpperCase(Locale.ROOT);
         String email = empleadoRegistroRequest.getEmail().trim().toLowerCase(Locale.ROOT);
@@ -95,10 +99,10 @@ public class EmpleadoServiceImpl implements EmpleadoService {
 
         String username = credentialGenerator.generateUsername(persona.getNombre(), persona.getApellido(),
                 usuarioRepository::existsByUsername);
-        String passwordInicial = credentialGenerator.generatePassword();
 
-        Usuario usuario = Usuario.builder().username(username).password(passwordEncoder.encode(passwordInicial))
-                .rol(rol).persona(persona).activo(true).tokenVersion(0).build();
+        Usuario usuario = Usuario.builder().username(username)
+                .password(passwordEncoder.encode(UUID.randomUUID().toString()))
+                .rol(rol).persona(persona).activo(false).emailVerificado(false).tokenVersion(0).build();
         usuarioRepository.save(usuario);
         /*
          * Se enlaza también el lado inverso para que la persona recién creada
@@ -111,11 +115,16 @@ public class EmpleadoServiceImpl implements EmpleadoService {
         Empleado empleado = Empleado.builder().persona(persona).rol(rol).activo(true).build();
         empleadoRepository.save(empleado);
 
-        log.info("Empleado dado de alta: username '{}' (empleado id {}, rol {})", username, empleado.getId(), rol);
+        String codigo = authCodeService.emitir(usuario, PropositoCodigo.ACTIVACION_CUENTA);
+        emailService.sendActivationCodeEmail(email, username, persona.getNombre(), codigo);
 
-        return EmpleadoRegistroResponse.builder().id(empleado.getId()).nombre(persona.getNombre())
-                .apellido(persona.getApellido()).username(username)
-                .passwordInicial(passwordInicial).rol(rol.name()).build();
+        log.info("Empleado dado de alta pendiente de activación: username '{}' (empleado id {}, rol {})",
+                username, empleado.getId(), rol);
+
+        return RegistroPendienteResponse.builder().id(empleado.getId()).nombre(persona.getNombre())
+                .apellido(persona.getApellido()).username(username).rol(rol.name())
+                .estado(RegistroPendienteResponse.ESTADO_PENDIENTE)
+                .mensaje(RegistroPendienteResponse.MENSAJE).build();
     }
 
     /**
@@ -208,12 +217,11 @@ public class EmpleadoServiceImpl implements EmpleadoService {
     }
 
     /**
-     * Genera una contraseña temporal, guarda su hash e invalida los tokens previos.
-     * Devuelve la contraseña en claro para que el ADMIN la entregue.
+     * Emite un código de reseteo y lo envía al correo del empleado.
      */
     @Override
     @Transactional
-    public EmpleadoRegistroResponse resetPassword(Long id) {
+    public void resetPassword(Long id) {
         Empleado empleado = empleadoPorId(id);
         Persona persona = empleado.getPersona();
         Usuario usuario = persona.getUsuario();
@@ -222,21 +230,14 @@ public class EmpleadoServiceImpl implements EmpleadoService {
             throw new BusinessRuleException("El empleado no tiene un usuario de acceso asociado");
         }
 
-        String passwordTemporal = credentialGenerator.generatePassword();
-        usuario.setPassword(passwordEncoder.encode(passwordTemporal));
+        String codigo = authCodeService.emitir(usuario, PropositoCodigo.RESET_PASSWORD);
         usuario.invalidateTokens();
         usuarioRepository.save(usuario);
 
-        log.info("Contraseña reseteada para el empleado '{}' (id {})", usuario.getUsername(), id);
+        emailService.sendPasswordResetCodeEmail(persona.getEmail(), usuario.getUsername(),
+                persona.getNombre(), codigo);
 
-        return EmpleadoRegistroResponse.builder()
-                .id(empleado.getId())
-                .nombre(persona.getNombre())
-                .apellido(persona.getApellido())
-                .username(usuario.getUsername())
-                .passwordInicial(passwordTemporal)
-                .rol(empleado.getRol().name())
-                .build();
+        log.info("Código de reseteo emitido para el empleado '{}' (id {})", usuario.getUsername(), id);
     }
 
     /**

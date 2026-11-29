@@ -4,8 +4,8 @@ import com.technovald.dto.request.BajaCuentaClienteRequest;
 import com.technovald.dto.request.ClienteRegistroRequest;
 import com.technovald.dto.request.ClienteUpdateRequest;
 import com.technovald.dto.response.ClienteAdminResponse;
-import com.technovald.dto.response.ClienteRegistroResponse;
 import com.technovald.dto.response.ClienteResponse;
+import com.technovald.dto.response.RegistroPendienteResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -24,15 +24,14 @@ public interface ClienteService {
     /**
      * Registra un cliente nuevo desde la web pública.
      *
-     * <p>
-     * Crea la persona, su usuario con rol {@code CLIENTE} y su perfil de
-     * cliente, y devuelve las credenciales generadas junto con un token JWT.
-     * </p>
+     * <p>Crea la persona, su usuario con rol {@code CLIENTE} y su perfil de
+     * cliente. La cuenta queda inactiva hasta que el usuario la active con el
+     * código enviado a su correo.</p>
      *
      * @param clienteRegistroRequest datos personales del cliente.
-     * @return las credenciales iniciales, el rol y el token del cliente creado.
+     * @return el estado del alta y el username generado.
      */
-    ClienteRegistroResponse registerCliente(ClienteRegistroRequest clienteRegistroRequest);
+    RegistroPendienteResponse registerCliente(ClienteRegistroRequest clienteRegistroRequest);
 
      /**
      * Devuelve el perfil del cliente autenticado.

@@ -2,11 +2,12 @@ package com.technovald.service.impl;
 
 import com.technovald.dto.request.EmpleadoRegistroRequest;
 import com.technovald.dto.request.EmpleadoUpdateRequest;
-import com.technovald.dto.response.EmpleadoRegistroResponse;
 import com.technovald.dto.response.EmpleadoResponse;
+import com.technovald.dto.response.RegistroPendienteResponse;
 import com.technovald.entity.Empleado;
 import com.technovald.entity.Persona;
 import com.technovald.entity.Usuario;
+import com.technovald.enums.PropositoCodigo;
 import com.technovald.enums.RolUsuario;
 import com.technovald.exception.BusinessRuleException;
 import com.technovald.mapper.EmpleadoMapper;
@@ -15,6 +16,8 @@ import com.technovald.repository.mysql.EmpleadoRepository;
 import com.technovald.repository.mysql.PersonaRepository;
 import com.technovald.repository.mysql.UsuarioRepository;
 import com.technovald.security.CredentialGenerator;
+import com.technovald.service.AuthCodeService;
+import com.technovald.service.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -49,6 +53,8 @@ class EmpleadoServiceImplTest {
     @Mock private EmpleadoMapper empleadoMapper;
     @Mock private CredentialGenerator credentialGenerator;
     @Mock private PasswordEncoder passwordEncoder;
+    @Mock private AuthCodeService authCodeService;
+    @Mock private EmailService emailService;
 
     @InjectMocks private EmpleadoServiceImpl empleadoService;
 
@@ -99,23 +105,34 @@ class EmpleadoServiceImplTest {
     }
 
     @Test
-    void creaEmpleadoConCredencialesYRole() {
+    void creaEmpleadoPendienteYEmiteCodigo() {
         EmpleadoRegistroRequest request = registroRequest(RolUsuario.TRABAJADOR);
         when(personaRepository.existsByDni("87654321X")).thenReturn(false);
         when(personaRepository.existsByEmail("luis@test.local")).thenReturn(false);
         when(personaMapper.toEntity(request)).thenReturn(persona);
         when(credentialGenerator.generateUsername(eq("Luis"), eq("Pino"), any())).thenReturn("luis.pino");
-        when(credentialGenerator.generatePassword()).thenReturn("Tmp5678!");
-        when(passwordEncoder.encode("Tmp5678!")).thenReturn("hash");
+        when(passwordEncoder.encode(anyString())).thenReturn("hash");
+        when(authCodeService.emitir(any(Usuario.class), eq(PropositoCodigo.ACTIVACION_CUENTA)))
+                .thenReturn("123456");
 
-        EmpleadoRegistroResponse resultado = empleadoService.createEmpleado(request);
+        RegistroPendienteResponse resultado = empleadoService.createEmpleado(request);
 
         assertEquals("luis.pino", resultado.getUsername());
-        assertEquals("Tmp5678!", resultado.getPasswordInicial());
         assertEquals("TRABAJADOR", resultado.getRol());
+        assertEquals(RegistroPendienteResponse.ESTADO_PENDIENTE, resultado.getEstado());
+        assertEquals(RegistroPendienteResponse.MENSAJE, resultado.getMensaje());
+
         ArgumentCaptor<Usuario> usuarioCaptor = ArgumentCaptor.forClass(Usuario.class);
         verify(usuarioRepository).save(usuarioCaptor.capture());
-        assertEquals(RolUsuario.TRABAJADOR, usuarioCaptor.getValue().getRol());
+        Usuario guardado = usuarioCaptor.getValue();
+        assertEquals(RolUsuario.TRABAJADOR, guardado.getRol());
+        assertEquals("hash", guardado.getPassword());
+        assertFalse(guardado.getActivo());
+        assertFalse(guardado.getEmailVerificado());
+
+        verify(authCodeService).emitir(guardado, PropositoCodigo.ACTIVACION_CUENTA);
+        verify(emailService).sendActivationCodeEmail(
+                "luis@test.local", "luis.pino", "Luis", "123456");
         verify(empleadoRepository).save(any(Empleado.class));
     }
 
@@ -125,7 +142,8 @@ class EmpleadoServiceImplTest {
                 () -> empleadoService.createEmpleado(registroRequest(RolUsuario.CLIENTE)));
 
         assertTrue(ex.getMessage().contains("ADMIN o TRABAJADOR"));
-        verifyNoInteractions(personaRepository, personaMapper, usuarioRepository, empleadoRepository);
+        verifyNoInteractions(personaRepository, personaMapper, usuarioRepository, empleadoRepository,
+                authCodeService, emailService);
     }
 
     @Test
@@ -136,7 +154,8 @@ class EmpleadoServiceImplTest {
                 () -> empleadoService.createEmpleado(registroRequest(RolUsuario.TRABAJADOR)));
 
         assertTrue(ex.getMessage().contains("DNI"));
-        verifyNoInteractions(personaMapper, usuarioRepository, empleadoRepository);
+        verifyNoInteractions(personaMapper, usuarioRepository, empleadoRepository,
+                authCodeService, emailService);
     }
 
     @Test
@@ -168,18 +187,16 @@ class EmpleadoServiceImplTest {
     }
 
     @Test
-    void reseteaPasswordEInvalidaTokens() {
-        EmpleadoRegistroResponse respuesta = EmpleadoRegistroResponse.builder()
-                .id(3L).passwordInicial("Nueva123!").build();
+    void emiteCodigoDeReseteoEInvalidaTokens() {
         when(empleadoRepository.findById(3L)).thenReturn(Optional.of(empleado));
-        when(credentialGenerator.generatePassword()).thenReturn("Nueva123!");
-        when(passwordEncoder.encode("Nueva123!")).thenReturn("newHash");
+        when(authCodeService.emitir(usuario, PropositoCodigo.RESET_PASSWORD)).thenReturn("654321");
 
-        EmpleadoRegistroResponse resultado = empleadoService.resetPassword(3L);
+        empleadoService.resetPassword(3L);
 
-        assertEquals("Nueva123!", resultado.getPasswordInicial());
-        assertEquals("newHash", usuario.getPassword());
-        assertEquals(1, usuario.getTokenVersion());
+        assertEquals(1, usuario.getTokenVersion().intValue());
+        verify(authCodeService).emitir(usuario, PropositoCodigo.RESET_PASSWORD);
+        verify(emailService).sendPasswordResetCodeEmail(
+                "luis@test.local", "luis.pino", "Luis", "654321");
         verify(usuarioRepository).save(usuario);
     }
 

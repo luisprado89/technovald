@@ -4,11 +4,12 @@ import com.technovald.dto.request.BajaCuentaClienteRequest;
 import com.technovald.dto.request.ClienteRegistroRequest;
 import com.technovald.dto.request.ClienteUpdateRequest;
 import com.technovald.dto.response.ClienteAdminResponse;
-import com.technovald.dto.response.ClienteRegistroResponse;
 import com.technovald.dto.response.ClienteResponse;
+import com.technovald.dto.response.RegistroPendienteResponse;
 import com.technovald.entity.Cliente;
 import com.technovald.entity.Persona;
 import com.technovald.entity.Usuario;
+import com.technovald.enums.PropositoCodigo;
 import com.technovald.enums.RolUsuario;
 import com.technovald.exception.BusinessRuleException;
 import com.technovald.mapper.ClienteMapper;
@@ -17,8 +18,7 @@ import com.technovald.repository.mysql.ClienteRepository;
 import com.technovald.repository.mysql.PersonaRepository;
 import com.technovald.repository.mysql.UsuarioRepository;
 import com.technovald.security.CredentialGenerator;
-import com.technovald.security.CustomUserDetailsService;
-import com.technovald.security.JwtService;
+import com.technovald.service.AuthCodeService;
 import com.technovald.service.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,8 +31,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -45,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -62,8 +61,7 @@ class ClienteServiceImplTest {
     @Mock private ClienteMapper clienteMapper;
     @Mock private CredentialGenerator credentialGenerator;
     @Mock private PasswordEncoder passwordEncoder;
-    @Mock private CustomUserDetailsService customUserDetailsService;
-    @Mock private JwtService jwtService;
+    @Mock private AuthCodeService authCodeService;
     @Mock private EmailService emailService;
 
     @InjectMocks private ClienteServiceImpl clienteService;
@@ -109,31 +107,37 @@ class ClienteServiceImplTest {
     }
 
     @Test
-    void registraClienteConCredencialesYToken() {
+    void registraClientePendienteYEmiteCodigo() {
         ClienteRegistroRequest request = registroRequest();
-        UserDetails userDetails = User.withUsername("ana.garcia").password("hash").roles("CLIENTE").build();
 
         when(personaRepository.existsByDni("12345678Z")).thenReturn(false);
         when(personaRepository.existsByEmail("ana@test.local")).thenReturn(false);
         when(personaMapper.toEntity(request)).thenReturn(persona);
         when(credentialGenerator.generateUsername(eq("Ana"), eq("García"), any())).thenReturn("ana.garcia");
-        when(credentialGenerator.generatePassword()).thenReturn("Tmp1234!");
-        when(passwordEncoder.encode("Tmp1234!")).thenReturn("hash");
-        when(customUserDetailsService.loadUserByUsername("ana.garcia")).thenReturn(userDetails);
-        when(jwtService.generateToken(userDetails)).thenReturn("jwt-token");
+        when(passwordEncoder.encode(anyString())).thenReturn("hash");
+        when(authCodeService.emitir(any(Usuario.class), eq(PropositoCodigo.ACTIVACION_CUENTA)))
+                .thenReturn("123456");
 
-        ClienteRegistroResponse resultado = clienteService.registerCliente(request);
+        RegistroPendienteResponse resultado = clienteService.registerCliente(request);
 
         assertEquals("ana.garcia", resultado.getUsername());
-        assertEquals("Tmp1234!", resultado.getPasswordInicial());
         assertEquals("CLIENTE", resultado.getRol());
-        assertEquals("jwt-token", resultado.getToken());
+        assertEquals(RegistroPendienteResponse.ESTADO_PENDIENTE, resultado.getEstado());
+        assertEquals(RegistroPendienteResponse.MENSAJE, resultado.getMensaje());
         assertEquals("ana@test.local", persona.getEmail());
         assertEquals("12345678Z", persona.getDni());
+
         ArgumentCaptor<Usuario> usuarioCaptor = ArgumentCaptor.forClass(Usuario.class);
         verify(usuarioRepository).save(usuarioCaptor.capture());
-        assertEquals(RolUsuario.CLIENTE, usuarioCaptor.getValue().getRol());
-        assertEquals("hash", usuarioCaptor.getValue().getPassword());
+        Usuario guardado = usuarioCaptor.getValue();
+        assertEquals(RolUsuario.CLIENTE, guardado.getRol());
+        assertEquals("hash", guardado.getPassword());
+        assertFalse(guardado.getActivo());
+        assertFalse(guardado.getEmailVerificado());
+
+        verify(authCodeService).emitir(guardado, PropositoCodigo.ACTIVACION_CUENTA);
+        verify(emailService).sendActivationCodeEmail(
+                "ana@test.local", "ana.garcia", "Ana", "123456");
         verify(clienteRepository).save(any(Cliente.class));
     }
 
@@ -145,7 +149,8 @@ class ClienteServiceImplTest {
                 () -> clienteService.registerCliente(registroRequest()));
 
         assertTrue(ex.getMessage().contains("DNI"));
-        verifyNoInteractions(personaMapper, credentialGenerator, clienteRepository);
+        verifyNoInteractions(personaMapper, credentialGenerator, clienteRepository,
+                authCodeService, emailService);
     }
 
     @Test
@@ -157,7 +162,8 @@ class ClienteServiceImplTest {
                 () -> clienteService.registerCliente(registroRequest()));
 
         assertTrue(ex.getMessage().contains("email"));
-        verifyNoInteractions(personaMapper, credentialGenerator, clienteRepository);
+        verifyNoInteractions(personaMapper, credentialGenerator, clienteRepository,
+                authCodeService, emailService);
     }
 
     @Test
