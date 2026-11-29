@@ -33,6 +33,7 @@ services:
   mysql:
     image: mysql:8.0
     environment:
+      TZ: Europe/Madrid
       MYSQL_DATABASE: ${MYSQL_DATABASE}
       MYSQL_USER: ${MYSQL_APP_USER:-technovald}
       MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD:-technovald}

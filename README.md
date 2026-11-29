@@ -221,6 +221,8 @@ TechNovaLD/
 │           │   └── GlobalExceptionHandlerTest.java
 │           ├── integration/
 │           │   └── TechNovaLdIntegrationTest.java
+│           ├── mapper/
+│           │   └── ProductoCatalogoMapperTest.java
 │           ├── security/
 │           │   ├── JwtAuthenticationFilterTest.java
 │           │   ├── JwtServiceTest.java
@@ -258,7 +260,7 @@ TechNovaLD/
 
 El árbol muestra el backend, sus recursos de configuración y los ficheros de despliegue. `src/main/resources/static` incluye un frontend estático de demostración (tres páginas HTML, CSS y JS) que consume la API; no se documentan sus detalles. El fichero `.env` no se versiona.
 
-**Cómputo de ficheros:** 13 controladores + 14 interfaces de servicio + 1 notificador + 15 implementaciones + 12 mappers + 11 entidades + 5 documentos + 4 enums + 50 DTOs + 11 repositorios JPA + 1 repositorio MongoDB + 1 proyección + 1 helper de escritura MongoDB + 6 excepciones + 1 manejador global + 8 clases de seguridad + 2 validadores + 2 seeders + 3 clases de configuración + 1 cliente + 1 entrada = **163 ficheros Java de producción** (187 contando los 24 ficheros de test).
+**Cómputo de ficheros:** 13 controladores + 14 interfaces de servicio + 1 notificador + 15 implementaciones + 12 mappers + 11 entidades + 5 documentos + 4 enums + 50 DTOs + 11 repositorios JPA + 1 repositorio MongoDB + 1 proyección + 1 helper de escritura MongoDB + 6 excepciones + 1 manejador global + 8 clases de seguridad + 2 validadores + 2 seeders + 3 clases de configuración + 1 cliente + 1 entrada = **163 ficheros Java de producción** (188 contando los 25 ficheros de test).
 
 ---
 
@@ -733,11 +735,11 @@ El compose publica MySQL en `3307` y MongoDB en `27018` para poder inspeccionarl
 ./mvnw test
 ```
 
-El proyecto cuenta con **170 pruebas**:
+El proyecto cuenta con **172 pruebas**:
 
 | Grupo | Pruebas | Necesita |
 |---|---:|---|
-| Unitarias y de controlador | 136 | Nada: Mockito, sin infraestructura |
+| Unitarias y de controlador | 138 | Nada: Mockito, sin infraestructura |
 | Integración con Testcontainers | 11 | Docker |
 | Contexto y rutas (`TechNovaLdApplicationTests`, `SecurityRoutesTest`) | 23 | MySQL y MongoDB reales |
 
@@ -955,6 +957,8 @@ Base: `/api/admin/catalogo`
 | `POST` | `/api/admin/catalogo/sync/{ean}` | ADMIN | Path: `ean` | `ProductoCatalogoDetalleResponse` | Sincroniza una ficha desde Icecat; el EAN debe existir en inventario. |
 | `POST` | `/api/admin/catalogo/sync` | ADMIN | — | `SincronizacionResponse` | Sincroniza todo el inventario y devuelve el resumen. |
 
+En una edición manual, `imagenes` y `especificaciones` son opcionales: si se omiten (`null`), se conservan las del documento existente; una lista o un mapa vacío los vacía. En un alta nueva, se guardan vacíos.
+
 ### PedidoController
 
 Base: `/api/pedidos`
@@ -1115,6 +1119,7 @@ Los endpoints públicos también muestran el candado porque el requisito de segu
 - **MongoDB**: colección `productos` con `ProductoDocumento`; contiene descripciones, galería, especificaciones y reseñas embebidas.
 - El puente entre ambas bases es el **EAN**: `producto_inventario.ean` ↔ `productos.ean`.
 - No hay transacción distribuida entre MySQL y MongoDB: cada operación se resuelve en su base y el catálogo combina ambas lecturas.
+- **Zona horaria:** la URL JDBC usa `serverTimezone=Europe/Madrid`, la misma zona que el MySQL local (`SYSTEM`, Europe/Madrid) y que el contenedor de Compose (`TZ: Europe/Madrid`). Así `auth_code.expires_at` se guarda con la misma hora que `NOW()` y el TTL de 10 minutos es correcto. En un despliegue con otra zona, ajustar la URL y el servidor a la misma zona.
 
 ### Escrituras concurrentes y errores de MongoDB
 
@@ -1457,6 +1462,8 @@ erDiagram
 
 `usuario.persona_id`, `cliente.persona_id` y `empleado.persona_id` son únicos: cada persona tiene como máximo una cuenta, un perfil de cliente y una ficha de empleado. `proveedor.cif` se añade en la migración V2 como columna nullable y única. `auth_code.usuario_id` es una FK con `ON DELETE CASCADE`; `purpose` y `attempts` tienen `CHECK` en la migración V3.
 
+> **Unicidad y bajas lógicas.** Las restricciones `UNIQUE` de `persona.dni`, `persona.email`, `usuario.username`, `producto_inventario.ean`, `proveedor.cif` y `categoria.nombre` no tienen en cuenta el campo `activo`. Un registro dado de baja lógica sigue ocupando su valor: no se puede reutilizar un DNI, email, nombre de usuario, EAN, CIF o nombre de categoría tras una baja. Es una decisión de diseño conocida; cambiarla exigiría índices parciales o columnas calculadas.
+
 ### Diagrama de Arquitectura
 
 Flujo de una petición autenticada y dependencias entre capas. Swagger y los clientes HTTP comparten el mismo punto de entrada.
@@ -1573,7 +1580,7 @@ Si el login falla cinco veces, `LoginAttemptService` bloquea la cuenta 15 minuto
 - ✅ Errores traducidos: conflictos de unicidad de MySQL y claves duplicadas de MongoDB a `409`; `423` con `Retry-After` para cuentas bloqueadas; `429` con `Retry-After` al superar el límite por IP.
 - ✅ Protección por defecto de `/api/admin/**` para cualquier controlador nuevo.
 - ✅ Flyway para MySQL, índices y colección de MongoDB, borrado lógico.
-- ✅ 170 pruebas automatizadas: 136 unitarias y de controlador, 11 de integración con Testcontainers y 23 de contexto y rutas.
+- ✅ 172 pruebas automatizadas: 138 unitarias y de controlador, 11 de integración con Testcontainers y 23 de contexto y rutas.
 - ✅ Datos de demostración: 20 clientes, 5 trabajadores, 6 categorías, 10 proveedores, 18 productos validados con Icecat, 10 reseñas, 5 pedidos y 3 reposiciones; seed `dev` idempotente y opt-in.
 - ✅ Docker/Compose: `Dockerfile` multi-stage, `.dockerignore`, MySQL 8, MongoDB 7, healthchecks, volúmenes, app en `prod` y seed one-shot en `dev`.
 

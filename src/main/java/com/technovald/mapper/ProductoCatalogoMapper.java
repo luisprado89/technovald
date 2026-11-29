@@ -31,7 +31,9 @@ public class ProductoCatalogoMapper {
      *
      * <p>
      * Si la ficha ya existe se reutiliza el documento para conservar sus
-     * comentarios. El nombre corto cae al título cuando no se envía.
+     * comentarios. Si {@code imagenes} o {@code especificaciones} llegan nulos,
+     * se conservan las del documento existente; en un alta nueva se guardan
+     * vacíos. El nombre corto cae al título cuando no se envía.
      * </p>
      *
      * @param request   datos de la ficha.
@@ -49,8 +51,17 @@ public class ProductoCatalogoMapper {
         documento.setCategoria(texto(request.getCategoria()));
         documento.setDescripcionCorta(texto(request.getDescripcionCorta()));
         documento.setDescripcionLarga(texto(request.getDescripcionLarga()));
-        documento.setImagenes(aImagenes(request.getImagenes()));
-        documento.setEspecificaciones(aGrupos(request.getEspecificaciones()));
+
+        if (request.getImagenes() != null) {
+            documento.setImagenes(aImagenes(request.getImagenes()));
+        } else if (existente == null) {
+            documento.setImagenes(List.of());
+        }
+        if (request.getEspecificaciones() != null) {
+            documento.setEspecificaciones(aGrupos(request.getEspecificaciones()));
+        } else if (existente == null) {
+            documento.setEspecificaciones(List.of());
+        }
 
         if (request.getActivo() != null) {
             documento.setActivo(request.getActivo());
