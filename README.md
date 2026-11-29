@@ -153,6 +153,8 @@ graph TD
     Impls -.->|"puente EAN"| RepoMo
 ```
 
+El desglose de los servicios de autenticación (`AuthCodeService`, `AuthCodeAttemptService`, `LoginAttemptService`, `EmailNotifier` y `EmailService`) se muestra en el diagrama de arquitectura detallado y en la secuencia de activación.
+
 ### Regla de dependencia
 
 ```
@@ -188,7 +190,7 @@ TechNovaLD/
 │   │   │   │   └── icecat/                     # 11 DTOs que reflejan la respuesta de Icecat
 │   │   │   ├── entity/                         # 11 entidades JPA (MySQL)
 │   │   │   ├── enums/                          # RolUsuario, EstadoPedido, EstadoSolicitud, PropositoCodigo
-│   │   │   ├── exception/                      # 5 excepciones de dominio +
+│   │   │   ├── exception/                      # 6 excepciones de dominio +
 │   │   │   │                                   #  GlobalExceptionHandler
 │   │   │   ├── mapper/                         # 12 mappers Entity ↔ DTO
 │   │   │   ├── repository/
@@ -242,18 +244,21 @@ TechNovaLD/
 │           ├── validation/
 │           │   └── StrongPasswordValidatorTest.java
 │           └── TechNovaLdApplicationTests.java # Test de carga de contexto
+├── .dockerignore
 ├── .env.example
 ├── .gitattributes
 ├── .gitignore
+├── Dockerfile
+├── docker-compose.yml
 ├── mvnw
 ├── mvnw.cmd
 ├── pom.xml
 └── README.md
 ```
 
-El árbol muestra el backend y sus recursos de configuración. `src/main/resources/static` incluye un frontend estático de demostración (tres páginas HTML, CSS y JS) que consume la API; no se documentan sus detalles. El fichero `.env` no se versiona.
+El árbol muestra el backend, sus recursos de configuración y los ficheros de despliegue. `src/main/resources/static` incluye un frontend estático de demostración (tres páginas HTML, CSS y JS) que consume la API; no se documentan sus detalles. El fichero `.env` no se versiona.
 
-**Cómputo de ficheros:** 13 controladores + 14 interfaces de servicio + 1 notificador + 15 implementaciones + 12 mappers + 11 entidades + 5 documentos + 4 enums + 50 DTOs + 11 repositorios JPA + 1 repositorio MongoDB + 1 proyección + 1 helper de escritura MongoDB + 5 excepciones + 1 manejador global + 8 clases de seguridad + 2 validadores + 2 seeders + 3 clases de configuración + 1 cliente + 1 entrada = **162 ficheros Java**.
+**Cómputo de ficheros:** 13 controladores + 14 interfaces de servicio + 1 notificador + 15 implementaciones + 12 mappers + 11 entidades + 5 documentos + 4 enums + 50 DTOs + 11 repositorios JPA + 1 repositorio MongoDB + 1 proyección + 1 helper de escritura MongoDB + 6 excepciones + 1 manejador global + 8 clases de seguridad + 2 validadores + 2 seeders + 3 clases de configuración + 1 cliente + 1 entrada = **163 ficheros Java de producción** (187 contando los 24 ficheros de test).
 
 ---
 
@@ -767,6 +772,8 @@ Reglas:
 ## 🔌 Endpoints de la API
 
 > Los roles indicados son los que aplica `SecurityConfig`. Todas las rutas cuelgan de `/api`.
+>
+> La tabla recoge los **56 mappings** reales: los 55 del contrato original más `GET /api/admin/proveedores/active`, un endpoint adicional de conveniencia.
 
 ### AuthController
 
@@ -805,9 +812,11 @@ Base: `/api/clientes`
 | Método | Ruta | Roles | Entrada | Salida | Descripción |
 |---|---|---|---|---|---|
 | `POST` | `/api/clientes/register` | Público | Body: `ClienteRegistroRequest` | `RegistroPendienteResponse` | Alta pendiente de activación; envía un código al correo; `201`. |
-| `GET` | `/api/clientes/me` | Autenticado (CLIENTE) | — | `ClienteResponse` | Perfil del cliente autenticado. |
-| `PUT` | `/api/clientes/me` | Autenticado (CLIENTE) | Body: `ClienteUpdateRequest` | `ClienteResponse` | Actualiza email, teléfono y dirección. |
+| `GET` | `/api/clientes/me` | Autenticado | — | `ClienteResponse` | Perfil del cliente autenticado. |
+| `PUT` | `/api/clientes/me` | Autenticado | Body: `ClienteUpdateRequest` | `ClienteResponse` | Actualiza email, teléfono y dirección. |
 | `DELETE` | `/api/clientes/me` | CLIENTE | Body: `BajaCuentaClienteRequest` | `Void` (`204`) | Baja lógica de la cuenta propia con motivo; no elimina datos. |
+
+`GET/PUT /api/clientes/me` exigen autenticación; solo un usuario con ficha de cliente obtiene el perfil (el resto recibe `404`). `DELETE /api/clientes/me` exige el rol `CLIENTE`.
 
 #### Baja voluntaria del cliente
 
@@ -1064,6 +1073,7 @@ Los errores de negocio y validación usan un cuerpo uniforme:
 - `409`: conflicto de unicidad (DNI, email, EAN, CIF o nombre duplicados) o clave duplicada en MongoDB (E11000).
 - `423`: cuenta bloqueada por intentos fallidos; incluye la cabecera `Retry-After` con los segundos restantes.
 - `429`: límite por IP superado en login o en forgot-password; incluye `Retry-After`.
+- `500`: error interno no controlado; el cliente recibe un mensaje genérico y el detalle queda en el log.
 - `503`: fallo al consultar Icecat.
 
 ### Documentación interactiva
@@ -1095,7 +1105,7 @@ Los endpoints públicos también muestran el candado porque el requisito de segu
 | Rate limiting | 10 peticiones/minuto por IP en login y 3 en forgot-password (`429` + `Retry-After`), en memoria por instancia. |
 | Correos | El código no se devuelve por la API; en `dev` se imprime en consola y en `prod` solo viaja por correo, después del commit. |
 | Registro | La cuenta nace inactiva y con una contraseña aleatoria que no se comunica; solo la activación la habilita. |
-| Errores | Cuerpo uniforme; los 401/403 de la cadena pueden llegar sin cuerpo. |
+| Errores | Cuerpo uniforme para `400`, `404`, `409`, `423`, `429`, `500` y `503` (Icecat); los `401`/`403` de la cadena pueden llegar sin cuerpo. |
 
 ## 📐 Diagramas
 
@@ -1114,7 +1124,7 @@ Los endpoints públicos también muestran el candado porque el requisito de segu
 
 ### Diagrama de Clases UML
 
-Incluye las 11 entidades JPA, los 5 documentos MongoDB y los 4 enums. Las relaciones discontinuas representan vínculos lógicos por identificador, no claves foráneas.
+Incluye las 11 entidades JPA, los 5 documentos MongoDB y los 4 enums. Las relaciones discontinuas representan vínculos lógicos por identificador, no claves foráneas. Los servicios de autenticación (`AuthCodeService`, `AuthCodeAttemptService`, `LoginAttemptService`, `EmailNotifier` y `EmailService`) se representan en el diagrama de arquitectura y en la secuencia de activación.
 
 ```mermaid
 classDiagram
@@ -1459,20 +1469,20 @@ flowchart LR
     end
 
     subgraph API["API REST — Spring Boot"]
-        SEC["SecurityConfig\nRateLimitFilter + JwtAuthenticationFilter"]
-        AUTH["AuthCodeService\nAuthCodeAttemptService\nLoginAttemptService"]
+        SEC["SecurityConfig<br/>JwtService<br/>RateLimitFilter + JwtAuthenticationFilter"]
+        AUTH["AuthCodeService<br/>AuthCodeAttemptService<br/>LoginAttemptService"]
         CTRL["Controllers"]
         MAP["Mappers / DTOs"]
         SERV["Services"]
         JPA["Repositorios JPA"]
         MONGO["Repositorios MongoDB"]
         ICE["IcecatClient"]
-        MAIL["EmailNotifier\nEmailService"]
+        MAIL["EmailNotifier<br/>EmailService"]
     end
 
     subgraph DATOS["Persistencia"]
         MYSQL[("MySQL 8")]
-        MONGO_DB[("MongoDB\nproductos")]
+        MONGO_DB[("MongoDB<br/>productos")]
         FLY["Flyway"]
     end
 
@@ -1504,22 +1514,28 @@ sequenceDiagram
     autonumber
     actor U as Usuario
     participant W as API
+    participant AC as AuthCodeService
+    participant EN as EmailNotifier
     participant DB as MySQL
     participant M as Email
 
     U->>W: POST /api/clientes/register
     W->>DB: persona + usuario (inactivo) + cliente
-    W->>DB: auth_code (hash, 10 min, 5 intentos)
+    W->>AC: emitir código (hash, 10 min, 5 intentos)
+    AC->>DB: auth_code
     W-->>U: 201 RegistroPendienteResponse
-    W->>M: código de 6 dígitos
+    W->>EN: correo con código
+    EN->>M: código de 6 dígitos
     U->>W: POST /api/auth/activate
-    W->>DB: consume auth_code y activa usuario
+    W->>AC: validar y consumir código
+    AC->>DB: used_at
+    W->>DB: activar usuario (emailVerificado = true)
     W-->>U: 200 AuthResponse
     U->>W: POST /api/auth/login
     W-->>U: 200 AuthResponse
 ```
 
-Si el login falla cinco veces, la API responde `423` con `Retry-After`; si se supera el límite por IP, `429` con `Retry-After`. El flujo `forgot-password` → `reset-password` emite y consume un código de reseteo y desbloquea la cuenta.
+Si el login falla cinco veces, `LoginAttemptService` bloquea la cuenta 15 minutos y la API responde `423` con `Retry-After`; si `RateLimitFilter` detecta que se supera el límite por IP, responde `429` con `Retry-After`. El flujo `forgot-password` → `reset-password` emite y consume un código de reseteo y desbloquea la cuenta.
 
 ---
 
