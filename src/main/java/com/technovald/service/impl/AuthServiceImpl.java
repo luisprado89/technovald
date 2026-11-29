@@ -1,26 +1,31 @@
 package com.technovald.service.impl;
 
+import com.technovald.dto.request.ActivateAccountRequest;
 import com.technovald.dto.request.ChangePasswordRequest;
 import com.technovald.dto.request.ForgotPasswordRequest;
 import com.technovald.dto.request.LoginRequest;
+import com.technovald.dto.request.ResetPasswordRequest;
 import com.technovald.dto.response.AuthResponse;
-import com.technovald.entity.Persona;
 import com.technovald.entity.Usuario;
+import com.technovald.enums.PropositoCodigo;
+import com.technovald.exception.AccountLockedException;
 import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.InvalidCodeException;
 import com.technovald.exception.ResourceNotFoundException;
-import com.technovald.repository.mysql.PersonaRepository;
 import com.technovald.repository.mysql.UsuarioRepository;
-import com.technovald.security.CredentialGenerator;
+import com.technovald.security.CustomUserDetailsService;
 import com.technovald.security.JwtService;
+import com.technovald.security.LoginAttemptService;
+import com.technovald.service.AuthCodeService;
 import com.technovald.service.AuthService;
 import com.technovald.service.EmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +35,9 @@ import java.util.Locale;
 
 /**
  * Implementación de {@link AuthService}.
+ *
+ * <p>El login se apoya en el {@link AuthenticationManager} y en
+ * {@link LoginAttemptService} para bloquear la cuenta tras cinco fallos.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -38,75 +46,119 @@ public class AuthServiceImpl implements AuthService {
 
     private final AuthenticationManager authenticationManager;
     private final UsuarioRepository usuarioRepository;
-    private final PersonaRepository personaRepository;
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
-    private final CredentialGenerator credentialGenerator;
+    private final AuthCodeService authCodeService;
+    private final LoginAttemptService loginAttemptService;
     private final EmailService emailService;
+    private final CustomUserDetailsService customUserDetailsService;
 
     @Override
     public AuthResponse login(LoginRequest loginRequest) {
+        Usuario usuario = usuarioRepository.findByUsername(loginRequest.getUsername())
+                .orElseThrow(() -> new BadCredentialsException("Credenciales inválidas"));
 
-        /*
-         * Delegar en el AuthenticationManager es lo que hace que la contraseña
-         * se compare con BCrypt contra el hash guardado. Si no coincide, lanza
-         * BadCredentialsException y la cadena de seguridad responde 401.
-         */
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(loginRequest.getUsername(), loginRequest.getPassword()));
+        if (loginAttemptService.estaBloqueado(usuario)) {
+            throw new AccountLockedException("Cuenta bloqueada temporalmente", usuario.getBloqueadoHasta());
+        }
 
-        /*
-         * El proveedor de autenticación deja como principal el UserDetails que
-         * devolvió CustomUserDetailsService, que es justo lo que necesita
-         * JwtService para emitir el token.
-         */
-        UserDetails userDetails = (UserDetails) authentication.getPrincipal();
+        try {
+            Authentication authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(
+                            loginRequest.getUsername(), loginRequest.getPassword()));
 
-        /*
-         * El rol se lee de la entidad, que es la fuente de verdad, para que el
-         * valor devuelto coincida con el claim "rol" del token.
-         */
-        Usuario usuario = usuarioRepository.findByUsernameAndActivoTrue(loginRequest.getUsername())
-                .orElseThrow(() ->
-                        new UsernameNotFoundException("Usuario no encontrado o inactivo: " + loginRequest.getUsername()));
-
-        return AuthResponse.builder().token(jwtService.generateToken(userDetails))
-                .username(usuario.getUsername()).rol(usuario.getRol().name())
-                .expiracion(LocalDateTime.now().plusSeconds(jwtService.getExpirationSeconds())).build();
+            loginAttemptService.registrarExito(usuario.getId());
+            return respuesta(usuario, (UserDetails) authentication.getPrincipal());
+        } catch (BadCredentialsException e) {
+            loginAttemptService.registrarFallo(usuario.getId());
+            throw e;
+        }
     }
 
     /**
-     * Si el email pertenece a una cuenta activa, sustituye su contraseña por
-     * una temporal y la envía. La respuesta es la misma exista o no la cuenta.
+     * Activa una cuenta pendiente, fija la contraseña y emite un JWT.
+     */
+    @Override
+    @Transactional
+    public AuthResponse activate(ActivateAccountRequest request) {
+        Usuario usuario = usuarioRepository.findByUsername(request.getUsername())
+                .orElseThrow(InvalidCodeException::new);
+
+        if (Boolean.TRUE.equals(usuario.getEmailVerificado())) {
+            throw new BusinessRuleException("La cuenta ya está activa");
+        }
+
+        authCodeService.verificarYConsumir(
+                usuario.getId(), PropositoCodigo.ACTIVACION_CUENTA, request.getCode());
+
+        usuario.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        usuario.activar();
+        usuario.desbloquear();
+        usuario.invalidateTokens();
+        usuarioRepository.save(usuario);
+
+        log.info("Cuenta activada para el usuario '{}'", usuario.getUsername());
+        return respuesta(usuario, customUserDetailsService.loadUserByUsername(usuario.getUsername()));
+    }
+
+    /**
+     * Restablece la contraseña con un código y limpia el bloqueo.
+     */
+    @Override
+    @Transactional
+    public void resetPassword(ResetPasswordRequest request) {
+        Usuario usuario = usuarioRepository.findByUsername(request.getUsername())
+                .orElseThrow(InvalidCodeException::new);
+
+        authCodeService.verificarYConsumir(
+                usuario.getId(), PropositoCodigo.RESET_PASSWORD, request.getCode());
+
+        usuario.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        usuario.desbloquear();
+        usuario.invalidateTokens();
+        usuarioRepository.save(usuario);
+
+        log.info("Contraseña restablecida para el usuario '{}'", usuario.getUsername());
+    }
+
+    /**
+     * Emite un código de reseteo (o de activación si la cuenta está pendiente).
+     * La respuesta es la misma exista o no la cuenta.
      */
     @Override
     @Transactional
     public void forgotPassword(ForgotPasswordRequest forgotPasswordRequest) {
         String email = forgotPasswordRequest.getEmail().trim().toLowerCase(Locale.ROOT);
-        Persona persona = personaRepository.findByEmail(email).orElse(null);
-        Usuario usuario = persona == null ? null : persona.getUsuario();
 
-        if (usuario == null || !Boolean.TRUE.equals(usuario.getActivo())) {
-            log.info("Recuperación solicitada para un email sin cuenta activa: {}", email);
-            return;
-        }
+        usuarioRepository.findByPersonaEmail(email).ifPresent(usuario -> {
+            if (!Boolean.TRUE.equals(usuario.getActivo())
+                    && Boolean.TRUE.equals(usuario.getEmailVerificado())) {
+                log.info("Recuperación solicitada para una cuenta dada de baja: {}", email);
+                return;
+            }
 
-        String passwordTemporal = credentialGenerator.generatePassword();
-        usuario.setPassword(passwordEncoder.encode(passwordTemporal));
-        // Cierra cualquier sesión abierta del usuario.
-        usuario.invalidateTokens();
-        usuarioRepository.save(usuario);
+            PropositoCodigo purpose = Boolean.TRUE.equals(usuario.getEmailVerificado())
+                    ? PropositoCodigo.RESET_PASSWORD
+                    : PropositoCodigo.ACTIVACION_CUENTA;
 
-        emailService.sendPasswordResetEmail(email, usuario.getUsername(), persona.getNombre(), passwordTemporal);
-        log.info("Contraseña temporal generada para el usuario '{}'", usuario.getUsername());
+            // El nombre se lee antes de emitir: emitir limpia el contexto de persistencia.
+            String nombre = usuario.getPersona().getNombre();
+            String codigo = authCodeService.emitir(usuario, purpose);
+
+            if (purpose == PropositoCodigo.RESET_PASSWORD) {
+                emailService.sendPasswordResetCodeEmail(email, usuario.getUsername(), nombre, codigo);
+            } else {
+                emailService.sendActivationCodeEmail(email, usuario.getUsername(), nombre, codigo);
+            }
+            log.info("Código de {} emitido para el usuario '{}'", purpose, usuario.getUsername());
+        });
     }
 
     /**
      * Cambia la contraseña del usuario autenticado.
-     * Verifica la actual, aplica la nueva e invalida los tokens previos.
      *
      * @param username usuario autenticado extraído del JWT.
-     * @param changePasswordRequest  DTO con la contraseña actual y la nueva.
+     * @param changePasswordRequest DTO con la contraseña actual y la nueva.
      */
     @Override
     @Transactional
@@ -127,5 +179,15 @@ public class AuthServiceImpl implements AuthService {
         usuarioRepository.save(usuario);
 
         log.info("Contraseña cambiada por el usuario '{}'", username);
+    }
+
+    /** Construye la respuesta con un JWT nuevo. */
+    private AuthResponse respuesta(Usuario usuario, UserDetails userDetails) {
+        return AuthResponse.builder()
+                .token(jwtService.generateToken(userDetails))
+                .username(usuario.getUsername())
+                .rol(usuario.getRol().name())
+                .expiracion(LocalDateTime.now().plusSeconds(jwtService.getExpirationSeconds()))
+                .build();
     }
 }

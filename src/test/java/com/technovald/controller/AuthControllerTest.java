@@ -1,7 +1,9 @@
 package com.technovald.controller;
 
+import com.technovald.dto.request.ActivateAccountRequest;
 import com.technovald.dto.request.ForgotPasswordRequest;
 import com.technovald.dto.request.LoginRequest;
+import com.technovald.dto.request.ResetPasswordRequest;
 import com.technovald.dto.response.AuthResponse;
 import com.technovald.exception.GlobalExceptionHandler;
 import com.technovald.service.AuthService;
@@ -74,5 +76,50 @@ class AuthControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(authService).forgotPassword(any(ForgotPasswordRequest.class));
+    }
+
+    @Test
+    void activateDevuelveElToken() throws Exception {
+        when(authService.activate(any(ActivateAccountRequest.class))).thenReturn(AuthResponse.builder()
+                .token("jwt-token")
+                .username("ana")
+                .rol("CLIENTE")
+                .expiracion(LocalDateTime.now().plusHours(1))
+                .build());
+
+        mockMvc.perform(post("/api/auth/activate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ana\",\"code\":\"123456\",\"newPassword\":\"NuevaClave1!\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").value("jwt-token"))
+                .andExpect(jsonPath("$.username").value("ana"));
+    }
+
+    @Test
+    void resetPasswordDevuelve204() throws Exception {
+        doNothing().when(authService).resetPassword(any(ResetPasswordRequest.class));
+
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ana\",\"code\":\"123456\",\"newPassword\":\"NuevaClave1!\"}"))
+                .andExpect(status().isNoContent());
+
+        verify(authService).resetPassword(any(ResetPasswordRequest.class));
+    }
+
+    @Test
+    void activateRechazaUnaContrasenaDebilCon400() throws Exception {
+        mockMvc.perform(post("/api/auth/activate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ana\",\"code\":\"123456\",\"newPassword\":\"corta\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void activateRechazaUnCodigoNoNumericoCon400() throws Exception {
+        mockMvc.perform(post("/api/auth/activate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ana\",\"code\":\"abc123\",\"newPassword\":\"NuevaClave1!\"}"))
+                .andExpect(status().isBadRequest());
     }
 }

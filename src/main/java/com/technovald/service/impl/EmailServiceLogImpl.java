@@ -15,17 +15,31 @@ import org.springframework.stereotype.Service;
 public class EmailServiceLogImpl implements EmailService {
 
     @Override
-    public void sendPasswordResetEmail(String email, String username, String nombre, String nuevaPassword) {
+    public void sendActivationCodeEmail(String email, String username, String nombre, String codigo) {
         log.info("""
                 === EMAIL SIMULADO (DEV) ===
                 To: {}
-                Subject: Recuperación de acceso a TechNovaLD
+                Subject: Activa tu cuenta en TechNovaLD
                 Body: Hola {},
-                      Hemos recibido una solicitud para restablecer tu contraseña.
                       Tu nombre de usuario es: {}
-                      Tu nueva contraseña temporal es: {}
-                      Por seguridad, te recomendamos cambiarla al iniciar sesión.
-                ============================""", email, nombre, username, nuevaPassword);
+                      Tu código de activación es: {}
+                      Caduca en 10 minutos y solo se puede usar una vez.
+                      Si solicitas un nuevo código, este dejará de funcionar y solo será válido el último enviado.
+                ============================""", email, nombre, username, codigo);
+    }
+
+    @Override
+    public void sendPasswordResetCodeEmail(String email, String username, String nombre, String codigo) {
+        log.info("""
+                === EMAIL SIMULADO (DEV) ===
+                To: {}
+                Subject: Restablece tu contraseña en TechNovaLD
+                Body: Hola {},
+                      Tu nombre de usuario es: {}
+                      Tu código de restablecimiento es: {}
+                      Caduca en 10 minutos y solo se puede usar una vez.
+                      Si solicitas un nuevo código, este dejará de funcionar y solo será válido el último enviado.
+                ============================""", email, nombre, username, codigo);
     }
 
     @Override

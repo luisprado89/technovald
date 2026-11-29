@@ -4,14 +4,24 @@ package com.technovald.service;
 public interface EmailService {
 
     /**
-     * Envía al usuario sus credenciales de acceso tras una recuperación.
+     * Envía el código de activación de una cuenta pendiente.
      *
-     * @param email            email del destinatario.
-     * @param username      nombre de usuario de la cuenta.
-     * @param nombre        nombre de pila del destinatario.
-     * @param nuevaPassword contraseña temporal generada.
+     * @param email    email del destinatario.
+     * @param username nombre de usuario de la cuenta.
+     * @param nombre   nombre de pila del destinatario.
+     * @param codigo   código de seis dígitos.
      */
-    void sendPasswordResetEmail(String email, String username, String nombre, String nuevaPassword);
+    void sendActivationCodeEmail(String email, String username, String nombre, String codigo);
+
+    /**
+     * Envía el código para restablecer la contraseña.
+     *
+     * @param email    email del destinatario.
+     * @param username nombre de usuario de la cuenta.
+     * @param nombre   nombre de pila del destinatario.
+     * @param codigo   código de seis dígitos.
+     */
+    void sendPasswordResetCodeEmail(String email, String username, String nombre, String codigo);
 
     /**
      * Notifica al cliente que su cuenta ha sido dada de baja.

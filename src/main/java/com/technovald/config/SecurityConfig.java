@@ -98,10 +98,12 @@ public class SecurityConfig {
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 
                 .authorizeHttpRequests(auth -> auth
-                        // Rutas públicas (login, recuperación, registro)
+                        // Rutas públicas (login, recuperación, registro, activación y reseteo)
                         .requestMatchers(HttpMethod.POST,
                                 "/api/auth/login",
                                 "/api/auth/forgot-password",
+                                "/api/auth/activate",
+                                "/api/auth/reset-password",
                                 "/api/clientes/register").permitAll()
 
                         // Catálogo público: se consulta sin token

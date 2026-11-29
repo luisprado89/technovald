@@ -1,48 +1,51 @@
 package com.technovald.service;
 
-
+import com.technovald.dto.request.ActivateAccountRequest;
 import com.technovald.dto.request.ChangePasswordRequest;
 import com.technovald.dto.request.ForgotPasswordRequest;
 import com.technovald.dto.request.LoginRequest;
+import com.technovald.dto.request.ResetPasswordRequest;
 import com.technovald.dto.response.AuthResponse;
 
-/**
- * Interfaz que define las operaciones de autenticación pura de TechNovaLD.
- *
- * <p>
- * Se diseñó siguiendo el principio de responsabilidad única: esta interfaz
- * NO gestiona la creación de perfiles (clientes o empleados), ya que esa
- * lógica reside en {@code ClienteService} y {@code EmpleadoService}.
- * Aquí solo se trata la validación de credenciales (login) y la gestión
- * de recuperación y cambio de contraseñas.
- * </p>
- */
+/** Operaciones de autenticación: login, activación, reseteo y cambio de contraseña. */
 public interface AuthService {
 
     /**
-     * Autentica a un usuario mediante su username y contraseña.
+     * Autentica a un usuario y devuelve un JWT.
      *
-     * <p>
-     * Delega la validación a Spring Security y, si es exitosa, genera
-     * un token JWT para autorizar las peticiones posteriores.
-     * </p>
-     *
-     * @param loginRequest DTO con las credenciales de acceso.
-     * @return DTO con el token JWT, el username, el rol y la fecha de expiración.
+     * @param loginRequest credenciales de acceso.
+     * @return el token y los datos del usuario.
      */
     AuthResponse login(LoginRequest loginRequest);
 
     /**
-     * Genera una contraseña temporal y la envía por email si la cuenta existe
-     * y está activa. No revela si el email está registrado.
+     * Emite un código de activación o de reseteo y lo envía por correo.
+     * No revela si el email está registrado.
+     *
+     * @param forgotPasswordRequest email de la cuenta.
      */
     void forgotPassword(ForgotPasswordRequest forgotPasswordRequest);
 
     /**
+     * Activa una cuenta pendiente con el código recibido.
+     *
+     * @param request username, código y nueva contraseña.
+     * @return el token y los datos del usuario ya activado.
+     */
+    AuthResponse activate(ActivateAccountRequest request);
+
+    /**
+     * Restablece la contraseña con el código recibido y desbloquea la cuenta.
+     *
+     * @param request username, código y nueva contraseña.
+     */
+    void resetPassword(ResetPasswordRequest request);
+
+    /**
      * Cambia la contraseña del usuario autenticado e invalida sus tokens.
      *
-     * @throws com.technovald.exception.BusinessRuleException si la actual no
-     *         coincide o la nueva es igual a la actual.
+     * @param username usuario autenticado.
+     * @param changePasswordRequest contraseña actual y nueva.
      */
     void changePassword(String username, ChangePasswordRequest changePasswordRequest);
 }

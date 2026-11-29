@@ -10,6 +10,7 @@ import com.technovald.dto.response.ComentarioResponse;
 import com.technovald.dto.response.PedidoResponse;
 import com.technovald.dto.response.ProductoCatalogoDetalleResponse;
 import com.technovald.dto.response.ProductoMasVendidoResponse;
+import com.technovald.entity.AuthCode;
 import com.technovald.entity.Categoria;
 import com.technovald.entity.Cliente;
 import com.technovald.entity.Empleado;
@@ -21,9 +22,12 @@ import com.technovald.entity.Proveedor;
 import com.technovald.entity.SolicitudReposicion;
 import com.technovald.entity.Usuario;
 import com.technovald.enums.EstadoSolicitud;
+import com.technovald.enums.PropositoCodigo;
 import com.technovald.enums.RolUsuario;
 import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.InvalidCodeException;
 import com.technovald.repository.mongo.ProductoMongoRepository;
+import com.technovald.repository.mysql.AuthCodeRepository;
 import com.technovald.repository.mysql.CategoriaRepository;
 import com.technovald.repository.mysql.ClienteRepository;
 import com.technovald.repository.mysql.EmpleadoRepository;
@@ -34,6 +38,7 @@ import com.technovald.repository.mysql.ProductoInventarioRepository;
 import com.technovald.repository.mysql.ProveedorRepository;
 import com.technovald.repository.mysql.SolicitudReposicionRepository;
 import com.technovald.repository.mysql.UsuarioRepository;
+import com.technovald.service.AuthCodeService;
 import com.technovald.service.CatalogoService;
 import com.technovald.service.ComentarioService;
 import com.technovald.service.EstadisticaService;
@@ -43,6 +48,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.MongoDBContainer;
@@ -51,6 +57,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -95,6 +102,10 @@ class TechNovaLdIntegrationTest {
     @Autowired private EstadisticaService estadisticaService;
     @Autowired private CatalogoService catalogoService;
     @Autowired private ComentarioService comentarioService;
+    @Autowired private AuthCodeService authCodeService;
+
+    @Autowired private AuthCodeRepository authCodeRepository;
+    @Autowired private PasswordEncoder passwordEncoder;
 
     @Autowired private PersonaRepository personaRepository;
     @Autowired private UsuarioRepository usuarioRepository;
@@ -461,5 +472,27 @@ class TechNovaLdIntegrationTest {
         ProductoDocumento ficha = productoMongoRepository.findByEan(producto.getEan()).orElseThrow();
         assertEquals(1, ficha.getComentarios().size());
         assertEquals("Título actualizado", ficha.getTitulo());
+    }
+
+    @Test
+    void elIntentoFallidoDeCodigoPersisteAunqueFalleLaTransaccion() {
+        Usuario cliente = crearCliente("codigo");
+        AuthCode codigo = authCodeRepository.save(AuthCode.builder()
+                .usuarioId(cliente.getId())
+                .purpose(PropositoCodigo.RESET_PASSWORD)
+                .codeHash(passwordEncoder.encode("111111"))
+                .expiresAt(LocalDateTime.now().plusMinutes(10))
+                .attempts(0)
+                .maxAttempts(5)
+                .build());
+
+        for (int intento = 1; intento <= 3; intento++) {
+            assertThrows(InvalidCodeException.class, () ->
+                    authCodeService.verificarYConsumir(
+                            cliente.getId(), PropositoCodigo.RESET_PASSWORD, "222222"));
+
+            int guardados = authCodeRepository.findById(codigo.getId()).orElseThrow().getAttempts();
+            assertEquals(intento, guardados);
+        }
     }
 }

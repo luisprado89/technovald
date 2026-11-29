@@ -16,8 +16,8 @@ import org.springframework.web.util.HtmlUtils;
  * Implementación de {@link EmailService} para el perfil de producción ("prod").
  *
  * <p>
- * Envía un correo HTML real por SMTP (Gmail) con la contraseña temporal. El
- * método es asíncrono para no bloquear la petición de recuperación.
+ * Envía correos HTML reales por SMTP (Gmail). Los envíos de códigos son
+ * asíncronos para no bloquear la petición.
  * </p>
  */
 @Service
@@ -32,36 +32,72 @@ public class EmailServiceSmtpImpl implements EmailService {
     private String fromEmail;
 
     /**
-     * Envía el correo con la contraseña temporal.
+     * Envía el código de activación.
      *
-     * @param email         email del destinatario.
-     * @param username      nombre de usuario de la cuenta.
-     * @param nombre        nombre de pila del destinatario.
-     * @param nuevaPassword contraseña temporal generada.
+     * @param email    email del destinatario.
+     * @param username nombre de usuario de la cuenta.
+     * @param nombre   nombre de pila del destinatario.
+     * @param codigo   código de seis dígitos.
      */
     @Async
     @Override
-    public void sendPasswordResetEmail(String email, String username, String nombre, String nuevaPassword) {
+    public void sendActivationCodeEmail(String email, String username, String nombre, String codigo) {
         try {
             MimeMessage mensaje = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mensaje, "utf-8");
 
-            String html = "<h2>Hola " + nombre + ",</h2>"
-                    + "<p>Has solicitado restablecer tu contraseña en TechNovaLD.</p>"
-                    + "<p>Tu nombre de usuario es: <b>" + username + "</b></p>"
-                    + "<p>Tu nueva contraseña temporal es: "
-                    + "<b style='font-size:16px;'>" + nuevaPassword + "</b></p>"
-                    + "<p>Por favor, inicia sesión y cámbiala cuanto antes.</p>"
+            String html = "<h2>Hola " + HtmlUtils.htmlEscape(nombre) + ",</h2>"
+                    + "<p>Tu cuenta de <b>TechNovaLD</b> está pendiente de activación.</p>"
+                    + "<p>Tu nombre de usuario es: <b>" + HtmlUtils.htmlEscape(username) + "</b></p>"
+                    + "<p>Tu código de activación es: "
+                    + "<b style='font-size:20px;'>" + codigo + "</b></p>"
+                    + "<p>Caduca en 10 minutos y solo se puede usar una vez. "
+                    + "<b>Si solicitas un nuevo código, este dejará de funcionar y solo será válido el último enviado.</b></p>"
                     + "<br><p>Saludos,<br>Equipo de TechNovaLD</p>";
 
             helper.setFrom(fromEmail);
             helper.setTo(email);
-            helper.setSubject("Tu nueva contraseña en TechNovaLD");
+            helper.setSubject("Activa tu cuenta en TechNovaLD");
             helper.setText(html, true);
 
             mailSender.send(mensaje);
         } catch (MessagingException ex) {
-            throw new RuntimeException("Error al enviar el email de reseteo: " + ex.getMessage(), ex);
+            throw new RuntimeException("Error al enviar el código de activación: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Envía el código de restablecimiento.
+     *
+     * @param email    email del destinatario.
+     * @param username nombre de usuario de la cuenta.
+     * @param nombre   nombre de pila del destinatario.
+     * @param codigo   código de seis dígitos.
+     */
+    @Async
+    @Override
+    public void sendPasswordResetCodeEmail(String email, String username, String nombre, String codigo) {
+        try {
+            MimeMessage mensaje = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mensaje, "utf-8");
+
+            String html = "<h2>Hola " + HtmlUtils.htmlEscape(nombre) + ",</h2>"
+                    + "<p>Has solicitado restablecer tu contraseña en TechNovaLD.</p>"
+                    + "<p>Tu nombre de usuario es: <b>" + HtmlUtils.htmlEscape(username) + "</b></p>"
+                    + "<p>Tu código de restablecimiento es: "
+                    + "<b style='font-size:20px;'>" + codigo + "</b></p>"
+                    + "<p>Caduca en 10 minutos y solo se puede usar una vez. "
+                    + "<b>Si solicitas un nuevo código, este dejará de funcionar y solo será válido el último enviado.</b></p>"
+                    + "<br><p>Saludos,<br>Equipo de TechNovaLD</p>";
+
+            helper.setFrom(fromEmail);
+            helper.setTo(email);
+            helper.setSubject("Restablece tu contraseña en TechNovaLD");
+            helper.setText(html, true);
+
+            mailSender.send(mensaje);
+        } catch (MessagingException ex) {
+            throw new RuntimeException("Error al enviar el código de reseteo: " + ex.getMessage(), ex);
         }
     }
 

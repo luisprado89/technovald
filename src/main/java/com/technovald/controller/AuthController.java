@@ -1,9 +1,10 @@
 package com.technovald.controller;
 
-
+import com.technovald.dto.request.ActivateAccountRequest;
 import com.technovald.dto.request.ChangePasswordRequest;
 import com.technovald.dto.request.ForgotPasswordRequest;
 import com.technovald.dto.request.LoginRequest;
+import com.technovald.dto.request.ResetPasswordRequest;
 import com.technovald.dto.response.AuthResponse;
 import com.technovald.service.AuthService;
 import jakarta.validation.Valid;
@@ -17,28 +18,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Controlador REST encargado de gestionar las operaciones de autenticación.
+ * Controlador REST de autenticación.
  *
- * <p>
- * Expone los endpoints necesarios para el inicio de sesión, la recuperación
- * de contraseñas olvidadas y el cambio de contraseña para usuarios ya
- * autenticados.
- * </p>
- *
- * <p>
- * El acceso a los endpoints de inicio de sesión y recuperación es público.
- * El cambio de contraseña requiere que el usuario esté autenticado.
- * </p>
+ * <p>Login, recuperación, activación y reseteo son públicos; el cambio de
+ * contraseña exige token.</p>
  */
-
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
 public class AuthController {
 
-    /**
-     * Servicio encargado de gestionar la lógica de autenticación.
-     */
     private final AuthService authService;
 
     /**
@@ -53,10 +42,10 @@ public class AuthController {
     }
 
     /**
-     * Inicia el proceso de recuperación de contraseña.
+     * Inicia el proceso de recuperación.
      *
-     * <p>Responde siempre 204 (sin cuerpo) para no revelar si el email existe
-     * en el sistema. Si la cuenta está activa, recibe una contraseña temporal.</p>
+     * <p>Responde siempre 204 para no revelar si el email existe. Si la cuenta
+     * está activa recibe un código de reseteo; si está pendiente, uno de activación.</p>
      *
      * @param forgotPasswordRequest DTO con el email a recuperar.
      * @return respuesta vacía (204).
@@ -68,12 +57,35 @@ public class AuthController {
     }
 
     /**
+     * Activa una cuenta pendiente con el código recibido.
+     *
+     * @param request username, código y nueva contraseña.
+     * @return el token del usuario ya activado.
+     */
+    @PostMapping("/activate")
+    public ResponseEntity<AuthResponse> activate(@Valid @RequestBody ActivateAccountRequest request) {
+        return ResponseEntity.ok(authService.activate(request));
+    }
+
+    /**
+     * Restablece la contraseña con un código.
+     *
+     * @param request username, código y nueva contraseña.
+     * @return respuesta vacía (204).
+     */
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
      * Cambia la contraseña del usuario autenticado.
      *
-     * <p>El nombre de usuario se extrae del token JWT. Al cambiarla, se
-     * invalidan los tokens anteriores.</p>
+     * <p>El username se extrae del JWT. Al cambiarla, se invalidan los tokens
+     * anteriores.</p>
      *
-     * @param userDetails           usuario autenticado extraído del JWT.
+     * @param userDetails usuario autenticado extraído del JWT.
      * @param changePasswordRequest DTO con la contraseña actual y la nueva.
      * @return respuesta vacía (204).
      */

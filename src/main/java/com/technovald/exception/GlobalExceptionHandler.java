@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>{@link ResourceNotFoundException} → 404</li>
  *   <li>{@link BusinessRuleException} → 400</li>
+ *   <li>{@link InvalidCodeException} → 400 (código de activación o reseteo inválido)</li>
  *   <li>{@link MethodArgumentNotValidException} → 400 (validación de DTOs)</li>
  *   <li>{@link ConstraintViolationException} → 400 (validación de parámetros sueltos)</li>
  *   <li>{@link AuthenticationException} → 401 (credenciales incorrectas)</li>
@@ -56,32 +57,44 @@ public class GlobalExceptionHandler {
      * Traduce {@link ResourceNotFoundException} a HTTP 404.
      *
      * @param e       la excepción lanzada por el servicio.
-     * @param request la petición que provocó el error.
+     * @param httpServletRequest la petición que provocó el error.
      * @return la respuesta con el cuerpo de error uniforme.
      */
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleResourceNotFound(ResourceNotFoundException e,
-                                                                HttpServletRequest request) {
+                                                                HttpServletRequest httpServletRequest) {
 
-        log.warn("Recurso no encontrado (404) en {}: {}", request.getRequestURI(), e.getMessage());
+        log.warn("Recurso no encontrado (404) en {}: {}", httpServletRequest.getRequestURI(), e.getMessage());
 
-        return build(HttpStatus.NOT_FOUND, e.getMessage(), request);
+        return build(HttpStatus.NOT_FOUND, e.getMessage(), httpServletRequest);
     }
 
     /**
      * Traduce {@link BusinessRuleException} a HTTP 400.
      *
      * @param e       la excepción lanzada por el servicio.
-     * @param request la petición que provocó el error.
+     * @param httpServletRequest la petición que provocó el error.
      * @return la respuesta con el cuerpo de error uniforme.
      */
     @ExceptionHandler(BusinessRuleException.class)
     public ResponseEntity<ErrorResponse> handleBusinessRule(BusinessRuleException e,
-                                                            HttpServletRequest request) {
+                                                            HttpServletRequest httpServletRequest) {
 
-        log.warn("Regla de negocio infringida (400) en {}: {}", request.getRequestURI(), e.getMessage());
+        log.warn("Regla de negocio infringida (400) en {}: {}", httpServletRequest.getRequestURI(), e.getMessage());
 
-        return build(HttpStatus.BAD_REQUEST, e.getMessage(), request);
+        return build(HttpStatus.BAD_REQUEST, e.getMessage(), httpServletRequest);
+    }
+
+    /**
+     * Traduce {@link InvalidCodeException} a HTTP 400.
+     */
+    @ExceptionHandler(InvalidCodeException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidCode(InvalidCodeException e,
+                                                           HttpServletRequest httpServletRequest) {
+
+        log.warn("Código inválido (400) en {}: {}", httpServletRequest.getRequestURI(), e.getMessage());
+
+        return build(HttpStatus.BAD_REQUEST, e.getMessage(), httpServletRequest);
     }
 
     /**
@@ -89,12 +102,12 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException e,
-                                                             HttpServletRequest request) {
+                                                             HttpServletRequest httpServletRequest) {
 
-        log.warn("Conflicto de integridad (409) en {}: {}", request.getRequestURI(),
+        log.warn("Conflicto de integridad (409) en {}: {}", httpServletRequest.getRequestURI(),
                 e.getMostSpecificCause().getMessage());
 
-        return build(HttpStatus.CONFLICT, "Ya existe un registro con esos datos", request);
+        return build(HttpStatus.CONFLICT, "Ya existe un registro con esos datos", httpServletRequest);
     }
 
     /**
@@ -102,15 +115,15 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e,
-                                                                   HttpServletRequest request) {
+                                                                   HttpServletRequest httpServletRequest) {
 
         String message = e.getConstraintViolations().stream()
                 .map(violation -> violation.getPropertyPath() + ": " + violation.getMessage())
                 .collect(Collectors.joining(", "));
 
-        log.warn("Validación de parámetros fallida (400) en {}: {}", request.getRequestURI(), message);
+        log.warn("Validación de parámetros fallida (400) en {}: {}", httpServletRequest.getRequestURI(), message);
 
-        return build(HttpStatus.BAD_REQUEST, message, request);
+        return build(HttpStatus.BAD_REQUEST, message, httpServletRequest);
     }
 
     /**
@@ -125,12 +138,12 @@ public class GlobalExceptionHandler {
      * </p>
      *
      * @param e       la excepción con el resultado de la validación.
-     * @param request la petición que provocó el error.
+     * @param httpServletRequest la petición que provocó el error.
      * @return la respuesta con el cuerpo de error uniforme.
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e,
-                                                          HttpServletRequest request) {
+                                                          HttpServletRequest httpServletRequest) {
 
         String message = e.getBindingResult()
                 .getFieldErrors()
@@ -138,9 +151,9 @@ public class GlobalExceptionHandler {
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining(", "));
 
-        log.warn("Validación fallida (400) en {}: {}", request.getRequestURI(), message);
+        log.warn("Validación fallida (400) en {}: {}", httpServletRequest.getRequestURI(), message);
 
-        return build(HttpStatus.BAD_REQUEST, message, request);
+        return build(HttpStatus.BAD_REQUEST, message, httpServletRequest);
     }
 
     /**
@@ -157,16 +170,16 @@ public class GlobalExceptionHandler {
      * </p>
      *
      * @param e       la excepción de autenticación.
-     * @param request la petición que provocó el error.
+     * @param httpServletRequest la petición que provocó el error.
      * @return la respuesta con el cuerpo de error uniforme.
      */
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException e,
-                                                              HttpServletRequest request) {
+                                                              HttpServletRequest httpServletRequest) {
 
-        log.warn("Autenticación fallida (401) en {}: {}", request.getRequestURI(), e.getMessage());
+        log.warn("Autenticación fallida (401) en {}: {}", httpServletRequest.getRequestURI(), e.getMessage());
 
-        return build(HttpStatus.UNAUTHORIZED, "Credenciales inválidas", request);
+        return build(HttpStatus.UNAUTHORIZED, "Credenciales inválidas", httpServletRequest);
     }
 
     /**
@@ -174,21 +187,21 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(AccountLockedException.class)
     public ResponseEntity<ErrorResponse> handleAccountLocked(AccountLockedException e,
-                                                             HttpServletRequest request) {
+                                                             HttpServletRequest httpServletRequest) {
 
         LocalDateTime hasta = e.getBloqueadoHasta();
         long segundos = (hasta == null)
                 ? 60L
                 : Math.max(1L, Duration.between(LocalDateTime.now(), hasta).getSeconds());
 
-        log.warn("Cuenta bloqueada (423) en {}: quedan {} segundos", request.getRequestURI(), segundos);
+        log.warn("Cuenta bloqueada (423) en {}: quedan {} segundos", httpServletRequest.getRequestURI(), segundos);
 
         HttpHeaders headers = new HttpHeaders();
         headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(segundos));
 
         return build(HttpStatus.LOCKED,
                 "La cuenta está bloqueada temporalmente por intentos fallidos. "
-                        + "Inténtalo de nuevo más tarde.", request, headers);
+                        + "Inténtalo de nuevo más tarde.", httpServletRequest, headers);
     }
 
     /**
@@ -202,18 +215,18 @@ public class GlobalExceptionHandler {
      * </p>
      *
      * @param e       la excepción de lectura del cuerpo.
-     * @param request la petición que provocó el error.
+     * @param httpServletRequest la petición que provocó el error.
      * @return la respuesta con el cuerpo de error uniforme.
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleMessageNotReadable(HttpMessageNotReadableException e,
-                                                                  HttpServletRequest request) {
+                                                                  HttpServletRequest httpServletRequest) {
 
         log.warn("Cuerpo de la petición ilegible (400) en {}: {}",
-                request.getRequestURI(), e.getMostSpecificCause().getMessage());
+                httpServletRequest.getRequestURI(), e.getMostSpecificCause().getMessage());
 
         return build(HttpStatus.BAD_REQUEST,
-                "El cuerpo de la petición no es un JSON válido o está vacío", request);
+                "El cuerpo de la petición no es un JSON válido o está vacío", httpServletRequest);
     }
 
     /**
@@ -221,13 +234,13 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(PropertyReferenceException.class)
     public ResponseEntity<ErrorResponse> handlePropertyReference(PropertyReferenceException e,
-                                                                 HttpServletRequest request) {
+                                                                 HttpServletRequest httpServletRequest) {
 
         String message = "Parámetro de ordenación no válido: '" + e.getPropertyName() + "'";
 
-        log.warn("Ordenación no válida (400) en {}: {}", request.getRequestURI(), message);
+        log.warn("Ordenación no válida (400) en {}: {}", httpServletRequest.getRequestURI(), message);
 
-        return build(HttpStatus.BAD_REQUEST, message, request);
+        return build(HttpStatus.BAD_REQUEST, message, httpServletRequest);
     }
 
     /**
@@ -246,18 +259,18 @@ public class GlobalExceptionHandler {
      * </p>
      *
      * @param e       la excepción con la ruta que no se encontró.
-     * @param request la petición que provocó el error.
+     * @param httpServletRequest la petición que provocó el error.
      * @return la respuesta con el cuerpo de error uniforme.
      */
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorResponse> handleNoResourceFound(NoResourceFoundException e,
-                                                               HttpServletRequest request) {
+                                                               HttpServletRequest httpServletRequest) {
 
-        String message = "El endpoint solicitado no existe: " + request.getRequestURI();
+        String message = "El endpoint solicitado no existe: " + httpServletRequest.getRequestURI();
 
-        log.warn("Ruta inexistente (404) en {}: {}", request.getRequestURI(), e.getMessage());
+        log.warn("Ruta inexistente (404) en {}: {}", httpServletRequest.getRequestURI(), e.getMessage());
 
-        return build(HttpStatus.NOT_FOUND, message, request);
+        return build(HttpStatus.NOT_FOUND, message, httpServletRequest);
     }
 
     /**
@@ -266,28 +279,28 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(IcecatApiException.class)
     public ResponseEntity<ErrorResponse> handleIcecat(IcecatApiException e,
-                                                      HttpServletRequest request) {
+                                                      HttpServletRequest httpServletRequest) {
 
-        log.warn("Fallo al consultar Icecat (503) en {}: {}", request.getRequestURI(), e.getMessage());
+        log.warn("Fallo al consultar Icecat (503) en {}: {}", httpServletRequest.getRequestURI(), e.getMessage());
 
-        return build(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), request);
+        return build(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), httpServletRequest);
     }
 
     /**
      * Traduce {@link MongoException} a 409 si es clave duplicada y a 500 en el resto.
      */
     @ExceptionHandler({MongoException.class, BsonMaximumSizeExceededException.class})
-    public ResponseEntity<ErrorResponse> handleMongo(RuntimeException e, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleMongo(RuntimeException e, HttpServletRequest httpServletRequest) {
 
         if (e instanceof MongoException mongo && mongo.getCode() == 11000) {
-            log.warn("Clave duplicada en MongoDB (409) en {}: {}", request.getRequestURI(), e.getMessage());
-            return build(HttpStatus.CONFLICT, "Ya existe un registro con esos datos", request);
+            log.warn("Clave duplicada en MongoDB (409) en {}: {}", httpServletRequest.getRequestURI(), e.getMessage());
+            return build(HttpStatus.CONFLICT, "Ya existe un registro con esos datos", httpServletRequest);
         }
 
-        log.error("Error de MongoDB (500) en {}", request.getRequestURI(), e);
+        log.error("Error de MongoDB (500) en {}", httpServletRequest.getRequestURI(), e);
 
         return build(HttpStatus.INTERNAL_SERVER_ERROR,
-                "Error al procesar la solicitud en el catálogo. Inténtalo de nuevo más tarde.", request);
+                "Error al procesar la solicitud en el catálogo. Inténtalo de nuevo más tarde.", httpServletRequest);
     }
 
     /**
@@ -310,29 +323,29 @@ public class GlobalExceptionHandler {
      * </p>
      *
      * @param e       la excepción no traducida.
-     * @param request la petición que provocó el error.
+     * @param httpServletRequest la petición que provocó el error.
      * @return la respuesta con el cuerpo de error uniforme.
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGeneric(Exception e,
-                                                       HttpServletRequest request) {
+                                                       HttpServletRequest httpServletRequest) {
 
         /*
          * El nombre va cualificado porque el record ErrorResponse anidado en
          * esta clase oculta el import de la interfaz de Spring.
          */
         if (e instanceof org.springframework.web.ErrorResponse springError
-                && springError.getStatusCode() instanceof HttpStatus status) {
+                && springError.getStatusCode() instanceof HttpStatus httpStatus) {
 
-            log.warn("{} ({}) en {}: {}", e.getClass().getSimpleName(), status.value(),
-                    request.getRequestURI(), e.getMessage());
+            log.warn("{} ({}) en {}: {}", e.getClass().getSimpleName(), httpStatus.value(),
+                    httpServletRequest.getRequestURI(), e.getMessage());
 
-            return build(status, e.getMessage(), request);
+            return build(httpStatus, e.getMessage(), httpServletRequest);
         }
 
-        log.error("Error interno del servidor (500) en {}", request.getRequestURI(), e);
+        log.error("Error interno del servidor (500) en {}", httpServletRequest.getRequestURI(), e);
 
-        return build(HttpStatus.INTERNAL_SERVER_ERROR, "Error interno del servidor", request);
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, "Error interno del servidor", httpServletRequest);
     }
 
     /**
@@ -340,30 +353,30 @@ public class GlobalExceptionHandler {
      *
      * @param status  código de estado HTTP de la respuesta.
      * @param message mensaje descriptivo del error.
-     * @param request petición que provocó el error, de donde sale la ruta.
+     * @param httpServletRequest petición que provocó el error, de donde sale la ruta.
      * @return la respuesta lista para devolver.
      */
     private ResponseEntity<ErrorResponse> build(HttpStatus status, String message,
-                                                HttpServletRequest request) {
+                                                HttpServletRequest httpServletRequest) {
 
-        return build(status, message, request, HttpHeaders.EMPTY);
+        return build(status, message, httpServletRequest, HttpHeaders.EMPTY);
     }
 
     /**
      * Construye la respuesta de error con el formato uniforme y cabeceras extra.
      */
     private ResponseEntity<ErrorResponse> build(HttpStatus status, String message,
-                                                HttpServletRequest request, HttpHeaders headers) {
+                                                HttpServletRequest httpServletRequest, HttpHeaders httpHeaders) {
 
         ErrorResponse body = new ErrorResponse(
                 LocalDateTime.now(),
                 status.value(),
                 status.getReasonPhrase(),
                 message,
-                request.getRequestURI()
+                httpServletRequest.getRequestURI()
         );
 
-        return ResponseEntity.status(status).headers(headers).body(body);
+        return ResponseEntity.status(status).headers(httpHeaders).body(body);
     }
 
     /**

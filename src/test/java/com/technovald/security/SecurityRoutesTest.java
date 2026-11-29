@@ -116,4 +116,20 @@ class SecurityRoutesTest {
         mockMvc.perform(get("/api/catalogo"))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    void activateEsPublicoYValidaElCuerpoSinToken() throws Exception {
+        mockMvc.perform(post("/api/auth/activate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ana\",\"code\":\"abc\",\"newPassword\":\"corta\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void resetPasswordEsPublicoYValidaElCuerpoSinToken() throws Exception {
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ana\",\"code\":\"abc\",\"newPassword\":\"corta\"}"))
+                .andExpect(status().isBadRequest());
+    }
 }
