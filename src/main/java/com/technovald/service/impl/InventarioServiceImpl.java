@@ -7,6 +7,7 @@ import com.technovald.entity.Categoria;
 import com.technovald.entity.ProductoInventario;
 import com.technovald.entity.Proveedor;
 import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.exception.ResourceNotFoundException;
 import com.technovald.mapper.ProductoInventarioMapper;
 import com.technovald.repository.mysql.CategoriaRepository;
@@ -54,7 +55,7 @@ public class InventarioServiceImpl implements InventarioService {
         String ean = productoMapper.normalizarEan(productoInventarioRequest.getEan());
 
         if (productoRepository.existsByEan(ean)) {
-            throw new BusinessRuleException("Ya existe un producto con ese EAN");
+            throw new DuplicateResourceException("Ya existe un producto con ese EAN");
         }
 
         ProductoInventario producto = productoMapper.toEntity(productoInventarioRequest,

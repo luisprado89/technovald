@@ -11,7 +11,7 @@ import com.technovald.entity.Persona;
 import com.technovald.entity.Usuario;
 import com.technovald.enums.PropositoCodigo;
 import com.technovald.enums.RolUsuario;
-import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.exception.ResourceNotFoundException;
 import com.technovald.mapper.ClienteMapper;
 import com.technovald.mapper.PersonaMapper;
@@ -68,7 +68,7 @@ public class ClienteServiceImpl implements ClienteService {
      * <p>La cuenta nace inactiva y con una contraseña aleatoria que no se
      * comunica. El usuario la activa con el código que recibe por correo.</p>
      *
-     * @throws BusinessRuleException si el DNI o el email ya existen, o si no se
+     * @throws DuplicateResourceException si el DNI o el email ya existen, o si no se
      *                               consigue un username libre.
      */
     @Override
@@ -79,15 +79,15 @@ public class ClienteServiceImpl implements ClienteService {
         String email = clienteRegistroRequest.getEmail().trim().toLowerCase(Locale.ROOT);
 
         /*
-         * Comprobación previa para poder responder 400 con un mensaje de
+         * Comprobación previa para poder responder 409 con un mensaje de
          * negocio. La restricción UNIQUE de la tabla sigue siendo la garantía
          * real: la comprobación sola no cubre dos altas simultáneas.
          */
         if (personaRepository.existsByDni(dni)) {
-            throw new BusinessRuleException("Ya existe una persona registrada con el DNI indicado");
+            throw new DuplicateResourceException("Ya existe una persona registrada con el DNI indicado");
         }
         if (personaRepository.existsByEmail(email)) {
-            throw new BusinessRuleException("Ya existe una persona registrada con el email indicado");
+            throw new DuplicateResourceException("Ya existe una persona registrada con el email indicado");
         }
 
         Persona persona = personaMapper.toEntity(clienteRegistroRequest);
@@ -173,7 +173,7 @@ public class ClienteServiceImpl implements ClienteService {
      * entrada, así que no hay forma de cambiarlos por esta vía.
      * </p>
      *
-     * @throws BusinessRuleException si el email nuevo ya es de otra persona.
+     * @throws DuplicateResourceException si el email nuevo ya es de otra persona.
      */
     @Override
     @Transactional
@@ -187,7 +187,7 @@ public class ClienteServiceImpl implements ClienteService {
          * garantía real sigue siendo la clave uk_persona_email.
          */
         if (!email.equals(persona.getEmail()) && personaRepository.existsByEmail(email)) {
-            throw new BusinessRuleException("Ya existe otra persona registrada con el email indicado");
+            throw new DuplicateResourceException("Ya existe otra persona registrada con el email indicado");
         }
         persona.setEmail(email);
         persona.setTelefono(clienteUpdateRequest.getTelefono().trim());
@@ -248,7 +248,7 @@ public class ClienteServiceImpl implements ClienteService {
         String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
 
         if (!email.equals(persona.getEmail()) && personaRepository.existsByEmail(email)) {
-            throw new BusinessRuleException("Ya existe otra persona registrada con el email indicado");
+            throw new DuplicateResourceException("Ya existe otra persona registrada con el email indicado");
         }
 
         persona.setEmail(email);

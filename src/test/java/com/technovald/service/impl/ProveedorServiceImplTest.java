@@ -3,7 +3,7 @@ package com.technovald.service.impl;
 import com.technovald.dto.request.ProveedorRequest;
 import com.technovald.dto.response.ProveedorResponse;
 import com.technovald.entity.Proveedor;
-import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.exception.ResourceNotFoundException;
 import com.technovald.mapper.ProveedorMapper;
 import com.technovald.repository.mysql.ProveedorRepository;
@@ -85,7 +85,7 @@ class ProveedorServiceImplTest {
     void rechazaCifDuplicado() {
         when(proveedorRepository.existsByCif("B12345678")).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> proveedorService.crearProveedor(request()));
 
         assertTrue(ex.getMessage().contains("CIF"));
@@ -130,7 +130,7 @@ class ProveedorServiceImplTest {
         when(proveedorRepository.findById(1L)).thenReturn(Optional.of(proveedor));
         when(proveedorRepository.existsByCifAndIdNot("B99999999", 1L)).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> proveedorService.actualizarProveedor(1L, request));
 
         assertTrue(ex.getMessage().contains("CIF"));

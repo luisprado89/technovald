@@ -10,6 +10,7 @@ import com.technovald.entity.Usuario;
 import com.technovald.enums.PropositoCodigo;
 import com.technovald.enums.RolUsuario;
 import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.mapper.EmpleadoMapper;
 import com.technovald.mapper.PersonaMapper;
 import com.technovald.repository.mysql.EmpleadoRepository;
@@ -159,7 +160,7 @@ class EmpleadoServiceImplTest {
     void rechazaDniDuplicado() {
         when(personaRepository.existsByDni("87654321X")).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> empleadoService.createEmpleado(registroRequest(RolUsuario.TRABAJADOR)));
 
         assertTrue(ex.getMessage().contains("DNI"));
@@ -188,7 +189,7 @@ class EmpleadoServiceImplTest {
         when(empleadoRepository.findById(3L)).thenReturn(Optional.of(empleado));
         when(personaRepository.existsByEmail("otro@test.local")).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> empleadoService.updateEmpleado(3L, request));
 
         assertTrue(ex.getMessage().contains("email"));

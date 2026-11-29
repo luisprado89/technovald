@@ -3,7 +3,7 @@ package com.technovald.service.impl;
 import com.technovald.dto.request.CategoriaRequest;
 import com.technovald.dto.response.CategoriaResponse;
 import com.technovald.entity.Categoria;
-import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.exception.ResourceNotFoundException;
 import com.technovald.mapper.CategoriaMapper;
 import com.technovald.repository.mysql.CategoriaRepository;
@@ -36,7 +36,7 @@ public class CategoriaServiceImpl implements CategoriaService {
     /**
      * Crea una nueva categoría. Valida que el nombre no exista previamente.
      *
-     * @throws BusinessRuleException si ya hay una categoría con ese nombre.
+     * @throws DuplicateResourceException si ya hay una categoría con ese nombre.
      */
     @Override
     @Transactional
@@ -44,7 +44,7 @@ public class CategoriaServiceImpl implements CategoriaService {
         String nombre = categoriaRequest.getNombre().trim();
 
         if (categoriaRepository.existsByNombre(nombre)) {
-            throw new BusinessRuleException("Ya existe una categoría con ese nombre");
+            throw new DuplicateResourceException("Ya existe una categoría con ese nombre");
         }
 
         Categoria categoria = Categoria.builder()
@@ -62,7 +62,7 @@ public class CategoriaServiceImpl implements CategoriaService {
      * Actualiza el nombre y la descripción de una categoría existente.
      * Valida que el nombre no esté ya ocupado por otra categoría.
      *
-     * @throws BusinessRuleException si el nuevo nombre ya existe en otra categoría.
+     * @throws DuplicateResourceException si el nuevo nombre ya existe en otra categoría.
      */
     @Override
     @Transactional
@@ -71,7 +71,7 @@ public class CategoriaServiceImpl implements CategoriaService {
         String nombre = categoriaRequest.getNombre().trim();
 
         if (categoriaRepository.existsByNombreAndIdNot(nombre, id)) {
-            throw new BusinessRuleException("Ya existe una categoría con ese nombre");
+            throw new DuplicateResourceException("Ya existe una categoría con ese nombre");
         }
 
         categoria.setNombre(nombre);

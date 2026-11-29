@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>{@link ResourceNotFoundException} → 404</li>
  *   <li>{@link BusinessRuleException} → 400</li>
+ *   <li>{@link DuplicateResourceException} → 409 (valor único duplicado)</li>
  *   <li>{@link InvalidCodeException} → 400 (código de activación o reseteo inválido)</li>
  *   <li>{@link MethodArgumentNotValidException} → 400 (validación de DTOs)</li>
  *   <li>{@link ConstraintViolationException} → 400 (validación de parámetros sueltos)</li>
@@ -83,6 +84,18 @@ public class GlobalExceptionHandler {
         log.warn("Regla de negocio infringida (400) en {}: {}", httpServletRequest.getRequestURI(), e.getMessage());
 
         return build(HttpStatus.BAD_REQUEST, e.getMessage(), httpServletRequest);
+    }
+
+    /**
+     * Traduce {@link DuplicateResourceException} a HTTP 409.
+     */
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicate(DuplicateResourceException e,
+                                                         HttpServletRequest httpServletRequest) {
+
+        log.warn("Conflicto de unicidad (409) en {}: {}", httpServletRequest.getRequestURI(), e.getMessage());
+
+        return build(HttpStatus.CONFLICT, e.getMessage(), httpServletRequest);
     }
 
     /**

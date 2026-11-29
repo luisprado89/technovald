@@ -11,7 +11,7 @@ import com.technovald.entity.Persona;
 import com.technovald.entity.Usuario;
 import com.technovald.enums.PropositoCodigo;
 import com.technovald.enums.RolUsuario;
-import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.mapper.ClienteMapper;
 import com.technovald.mapper.PersonaMapper;
 import com.technovald.repository.mysql.ClienteRepository;
@@ -154,7 +154,7 @@ class ClienteServiceImplTest {
     void rechazaDniDuplicado() {
         when(personaRepository.existsByDni("12345678Z")).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> clienteService.registerCliente(registroRequest()));
 
         assertTrue(ex.getMessage().contains("DNI"));
@@ -167,7 +167,7 @@ class ClienteServiceImplTest {
         when(personaRepository.existsByDni("12345678Z")).thenReturn(false);
         when(personaRepository.existsByEmail("ana@test.local")).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> clienteService.registerCliente(registroRequest()));
 
         assertTrue(ex.getMessage().contains("email"));
@@ -195,7 +195,7 @@ class ClienteServiceImplTest {
         when(clienteRepository.findByPersonaIdAndActivoTrue(1L)).thenReturn(Optional.of(cliente));
         when(personaRepository.existsByEmail("nuevo@test.local")).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> clienteService.updateMyCliente("ana.garcia", request));
 
         assertTrue(ex.getMessage().contains("email"));

@@ -7,6 +7,7 @@ import com.technovald.entity.Categoria;
 import com.technovald.entity.ProductoInventario;
 import com.technovald.entity.Proveedor;
 import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.exception.ResourceNotFoundException;
 import com.technovald.mapper.ProductoInventarioMapper;
 import com.technovald.repository.mysql.CategoriaRepository;
@@ -93,7 +94,7 @@ class InventarioServiceImplTest {
         when(productoMapper.normalizarEan(" 123 ")).thenReturn("123");
         when(productoRepository.existsByEan("123")).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> inventarioService.crearProducto(request()));
 
         assertTrue(ex.getMessage().contains("EAN"));

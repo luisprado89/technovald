@@ -10,6 +10,7 @@ import com.technovald.entity.Usuario;
 import com.technovald.enums.PropositoCodigo;
 import com.technovald.enums.RolUsuario;
 import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.exception.ResourceNotFoundException;
 import com.technovald.mapper.EmpleadoMapper;
 import com.technovald.mapper.PersonaMapper;
@@ -64,8 +65,8 @@ public class EmpleadoServiceImpl implements EmpleadoService {
      * <p>Pasos: normalizar → validar rol → comprobar duplicados → persistir
      * persona → generar credenciales → persistir usuario y perfil.</p>
      *
-     * @throws BusinessRuleException si el rol no es válido, si el DNI o el email ya existen, o si no se consigue un
-     *                               username libre.
+     * @throws BusinessRuleException si el rol no es válido o no se consigue un username libre.
+     * @throws DuplicateResourceException si el DNI o el email ya existen.
      */
     @Override
     @Transactional
@@ -83,15 +84,15 @@ public class EmpleadoServiceImpl implements EmpleadoService {
             throw new BusinessRuleException("El empleado solo puede tener los roles ADMIN o TRABAJADOR");
         }
         /*
-         * Comprobación previa para poder responder 400 con un mensaje de
+         * Comprobación previa para poder responder 409 con un mensaje de
          * negocio. La restricción UNIQUE de la tabla sigue siendo la garantía
          * real: la comprobación sola no cubre dos altas simultáneas.
          */
         if (personaRepository.existsByDni(dni)) {
-            throw new BusinessRuleException("Ya existe una persona registrada con el DNI indicado");
+            throw new DuplicateResourceException("Ya existe una persona registrada con el DNI indicado");
         }
         if (personaRepository.existsByEmail(email)) {
-            throw new BusinessRuleException("Ya existe una persona registrada con el email indicado");
+            throw new DuplicateResourceException("Ya existe una persona registrada con el email indicado");
         }
 
         Persona persona = personaMapper.toEntity(empleadoRegistroRequest);
@@ -172,7 +173,7 @@ public class EmpleadoServiceImpl implements EmpleadoService {
         String email = empleadoUpdateRequest.getEmail().trim().toLowerCase(Locale.ROOT);
 
         if (!email.equals(persona.getEmail()) && personaRepository.existsByEmail(email)) {
-            throw new BusinessRuleException("Ya existe otra persona registrada con el email indicado");
+            throw new DuplicateResourceException("Ya existe otra persona registrada con el email indicado");
         }
 
         persona.setNombre(empleadoUpdateRequest.getNombre().trim());

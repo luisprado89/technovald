@@ -82,6 +82,17 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void traduceDuplicadoDeNegocioA409() {
+        ResponseEntity<GlobalExceptionHandler.ErrorResponse> response = handler.handleDuplicate(
+                new DuplicateResourceException("Ya existe una persona registrada con el email indicado"),
+                request);
+
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("Ya existe una persona registrada con el email indicado", response.getBody().message());
+        assertEquals("/api/pedidos", response.getBody().path());
+    }
+
+    @Test
     void traduceOrdenacionNoValidaA400() {
         PropertyReferenceException ex = new PropertyReferenceException(
                 "inventado", TypeInformation.of(String.class), List.of());

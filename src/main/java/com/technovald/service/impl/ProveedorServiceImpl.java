@@ -3,7 +3,7 @@ package com.technovald.service.impl;
 import com.technovald.dto.request.ProveedorRequest;
 import com.technovald.dto.response.ProveedorResponse;
 import com.technovald.entity.Proveedor;
-import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.exception.ResourceNotFoundException;
 import com.technovald.mapper.ProveedorMapper;
 import com.technovald.repository.mysql.ProveedorRepository;
@@ -46,7 +46,7 @@ public class ProveedorServiceImpl implements ProveedorService {
     /**
      * Crea un nuevo proveedor. Normaliza el CIF a mayúsculas y el email a minúsculas.
      *
-     * @throws BusinessRuleException si ya existe un proveedor con ese CIF.
+     * @throws DuplicateResourceException si ya existe un proveedor con ese CIF.
      */
     @Override
     @Transactional
@@ -54,7 +54,7 @@ public class ProveedorServiceImpl implements ProveedorService {
         String cif = proveedorRequest.getCif().trim().toUpperCase(Locale.ROOT);
 
         if (proveedorRepository.existsByCif(cif)) {
-            throw new BusinessRuleException("Ya existe un proveedor con ese CIF");
+            throw new DuplicateResourceException("Ya existe un proveedor con ese CIF");
         }
 
         Proveedor proveedor = Proveedor.builder()
@@ -77,7 +77,7 @@ public class ProveedorServiceImpl implements ProveedorService {
      * Actualiza los datos de un proveedor existente.
      *
      * @throws ResourceNotFoundException si el proveedor no existe.
-     * @throws BusinessRuleException     si el nuevo CIF pertenece a otro proveedor.
+     * @throws DuplicateResourceException     si el nuevo CIF pertenece a otro proveedor.
      */
     @Override
     @Transactional
@@ -86,7 +86,7 @@ public class ProveedorServiceImpl implements ProveedorService {
         String cif = proveedorRequest.getCif().trim().toUpperCase(Locale.ROOT);
 
         if (proveedorRepository.existsByCifAndIdNot(cif, id)) {
-            throw new BusinessRuleException("Ya existe un proveedor con ese CIF");
+            throw new DuplicateResourceException("Ya existe un proveedor con ese CIF");
         }
 
         proveedor.setNombreEmpresa(proveedorRequest.getNombreEmpresa().trim());

@@ -728,11 +728,11 @@ El compose publica MySQL en `3307` y MongoDB en `27018` para poder inspeccionarl
 ./mvnw test
 ```
 
-El proyecto cuenta con **169 pruebas**:
+El proyecto cuenta con **170 pruebas**:
 
 | Grupo | Pruebas | Necesita |
 |---|---:|---|
-| Unitarias y de controlador | 135 | Nada: Mockito, sin infraestructura |
+| Unitarias y de controlador | 136 | Nada: Mockito, sin infraestructura |
 | Integración con Testcontainers | 11 | Docker |
 | Contexto y rutas (`TechNovaLdApplicationTests`, `SecurityRoutesTest`) | 23 | MySQL y MongoDB reales |
 
@@ -1557,7 +1557,7 @@ Si el login falla cinco veces, la API responde `423` con `Retry-After`; si se su
 - ✅ Errores traducidos: conflictos de unicidad de MySQL y claves duplicadas de MongoDB a `409`; `423` con `Retry-After` para cuentas bloqueadas; `429` con `Retry-After` al superar el límite por IP.
 - ✅ Protección por defecto de `/api/admin/**` para cualquier controlador nuevo.
 - ✅ Flyway para MySQL, índices y colección de MongoDB, borrado lógico.
-- ✅ 169 pruebas automatizadas: 135 unitarias y de controlador, 11 de integración con Testcontainers y 23 de contexto y rutas.
+- ✅ 170 pruebas automatizadas: 136 unitarias y de controlador, 11 de integración con Testcontainers y 23 de contexto y rutas.
 - ✅ Datos de demostración: 20 clientes, 5 trabajadores, 6 categorías, 10 proveedores, 18 productos validados con Icecat, 10 reseñas, 5 pedidos y 3 reposiciones; seed `dev` idempotente y opt-in.
 - ✅ Docker/Compose: `Dockerfile` multi-stage, `.dockerignore`, MySQL 8, MongoDB 7, healthchecks, volúmenes, app en `prod` y seed one-shot en `dev`.
 

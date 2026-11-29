@@ -3,7 +3,7 @@ package com.technovald.service.impl;
 import com.technovald.dto.request.CategoriaRequest;
 import com.technovald.dto.response.CategoriaResponse;
 import com.technovald.entity.Categoria;
-import com.technovald.exception.BusinessRuleException;
+import com.technovald.exception.DuplicateResourceException;
 import com.technovald.exception.ResourceNotFoundException;
 import com.technovald.mapper.CategoriaMapper;
 import com.technovald.repository.mysql.CategoriaRepository;
@@ -87,7 +87,7 @@ class CategoriaServiceImplTest {
         CategoriaRequest request = CategoriaRequest.builder().nombre("Redes").build();
         when(categoriaRepository.existsByNombre("Redes")).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> categoriaService.crearCategoria(request));
 
         assertTrue(ex.getMessage().contains("Ya existe"));
@@ -100,7 +100,7 @@ class CategoriaServiceImplTest {
         when(categoriaRepository.findById(1L)).thenReturn(Optional.of(categoria));
         when(categoriaRepository.existsByNombreAndIdNot("Servidores", 1L)).thenReturn(true);
 
-        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+        DuplicateResourceException ex = assertThrows(DuplicateResourceException.class,
                 () -> categoriaService.actualizarCategoria(1L, request));
 
         assertTrue(ex.getMessage().contains("Ya existe"));
