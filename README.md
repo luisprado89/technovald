@@ -100,7 +100,7 @@ Versiones tomadas de `pom.xml`.
 - **No se usa MapStruct.** Los **12 mappers** son clases anotadas con `@Component` escritas a mano: `PersonaMapper`, `ClienteMapper`, `EmpleadoMapper`, `CategoriaMapper`, `ProveedorMapper`, `ProductoInventarioMapper`, `PedidoMapper`, `PedidoDetalleMapper`, `ComentarioMapper`, `ProductoCatalogoMapper`, `SolicitudReposicionMapper` e `IcecatMapper`.
 - El *JAR* generado se llama **`app.jar`** porque el `pom.xml` fija `<finalName>app</finalName>`; así el comando de arranque no depende de la versión del proyecto.
 - El esquema lo gestiona **exclusivamente Flyway**. Hibernate trabaja en `ddl-auto=validate`: solo comprueba que las entidades coinciden con el esquema, nunca lo modifica.
-- Las migraciones actuales son **`V1__init_schema.sql`** (10 tablas) y **`V2__add_proveedor_cif.sql`** (CIF único y nullable en `proveedor`).
+- Las migraciones actuales son **`V1__init_schema.sql`** (10 tablas), **`V2__add_proveedor_cif.sql`** (CIF único en `proveedor`) y **`V3__auth_codes_and_login_protection.sql`** (`auth_code` y columnas de bloqueo en `usuario`).
 
 ---
 
@@ -1100,7 +1100,7 @@ Los endpoints públicos también muestran el candado porque el requisito de segu
 
 ### Diagrama de Clases UML
 
-Incluye las entidades JPA y los documentos MongoDB principales. Las relaciones discontinuas representan vínculos lógicos por identificador, no claves foráneas.
+Incluye las 11 entidades JPA, los 5 documentos MongoDB y los 4 enums. Las relaciones discontinuas representan vínculos lógicos por identificador, no claves foráneas.
 
 ```mermaid
 classDiagram
@@ -1124,6 +1124,9 @@ classDiagram
         +RolUsuario rol
         +LocalDateTime fechaCreacion
         +Boolean activo
+        +Boolean emailVerificado
+        +Integer intentosFallidosLogin
+        +LocalDateTime bloqueadoHasta
         +Integer tokenVersion
     }
 
@@ -1192,6 +1195,18 @@ classDiagram
         +Boolean activo
     }
 
+    class AuthCode {
+        +Long id
+        +Long usuarioId
+        +PropositoCodigo purpose
+        +String codeHash
+        +LocalDateTime expiresAt
+        +LocalDateTime usedAt
+        +Integer attempts
+        +Integer maxAttempts
+        +LocalDateTime createdAt
+    }
+
     class ProductoDocumento {
         +String id
         +String ean
@@ -1255,7 +1270,14 @@ classDiagram
         RECIBIDO
     }
 
+    class PropositoCodigo {
+        <<enumeration>>
+        ACTIVACION_CUENTA
+        RESET_PASSWORD
+    }
+
     Persona "1" -- "1" Usuario : tiene
+    Usuario "1" -- "0..*" AuthCode : emite
     Persona "1" -- "0..1" Cliente : es
     Persona "1" -- "0..1" Empleado : es
     Cliente "1" -- "0..*" Pedido : realiza
@@ -1279,7 +1301,7 @@ classDiagram
 
 ### Diagrama Entidad-Relación (ER)
 
-Refleja las tablas de MySQL y sus claves. MongoDB no forma parte de este modelo relacional; `productos` se enlaza lógicamente por `ean`.
+Refleja las 11 tablas de MySQL y sus claves. MongoDB no forma parte de este modelo relacional; `productos` se enlaza lógicamente por `ean`.
 
 ```mermaid
 erDiagram
@@ -1302,6 +1324,9 @@ erDiagram
         bigint persona_id FK
         datetime fecha_creacion
         bit activo
+        bit email_verificado
+        int intentos_fallidos_login
+        datetime bloqueado_hasta
         int token_version
     }
 
@@ -1380,7 +1405,20 @@ erDiagram
         bit activo
     }
 
+    auth_code {
+        bigint id PK
+        bigint usuario_id FK
+        varchar purpose
+        varchar code_hash
+        datetime expires_at
+        datetime used_at
+        int attempts
+        int max_attempts
+        datetime created_at
+    }
+
     persona ||--|| usuario : tiene
+    usuario ||--o{ auth_code : emite
     persona ||--o| cliente : es
     persona ||--o| empleado : es
     categoria ||--o{ producto_inventario : clasifica
@@ -1393,7 +1431,7 @@ erDiagram
     empleado ||--o{ solicitud_reposicion : gestiona
 ```
 
-`usuario.persona_id`, `cliente.persona_id` y `empleado.persona_id` son únicos: cada persona tiene como máximo una cuenta, un perfil de cliente y una ficha de empleado. `proveedor.cif` se añade en la migración V2 como columna nullable y única.
+`usuario.persona_id`, `cliente.persona_id` y `empleado.persona_id` son únicos: cada persona tiene como máximo una cuenta, un perfil de cliente y una ficha de empleado. `proveedor.cif` se añade en la migración V2 como columna nullable y única. `auth_code.usuario_id` es una FK con `ON DELETE CASCADE`; `purpose` y `attempts` tienen `CHECK` en la migración V3.
 
 ### Diagrama de Arquitectura
 
@@ -1408,14 +1446,14 @@ flowchart LR
 
     subgraph API["API REST — Spring Boot"]
         SEC["SecurityConfig\nRateLimitFilter + JwtAuthenticationFilter"]
-        AUTH["AuthCodeService\nLoginAttemptService"]
+        AUTH["AuthCodeService\nAuthCodeAttemptService\nLoginAttemptService"]
         CTRL["Controllers"]
         MAP["Mappers / DTOs"]
         SERV["Services"]
         JPA["Repositorios JPA"]
         MONGO["Repositorios MongoDB"]
         ICE["IcecatClient"]
-        MAIL["EmailService"]
+        MAIL["EmailNotifier\nEmailService"]
     end
 
     subgraph DATOS["Persistencia"]
@@ -1445,6 +1483,30 @@ flowchart LR
     MAIL --> EXT_MAIL
 ```
 
+### Flujo de activación (secuencia)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Usuario
+    participant W as API
+    participant DB as MySQL
+    participant M as Email
+
+    U->>W: POST /api/clientes/register
+    W->>DB: persona + usuario (inactivo) + cliente
+    W->>DB: auth_code (hash, 10 min, 5 intentos)
+    W-->>U: 201 RegistroPendienteResponse
+    W->>M: código de 6 dígitos
+    U->>W: POST /api/auth/activate
+    W->>DB: consume auth_code y activa usuario
+    W-->>U: 200 AuthResponse
+    U->>W: POST /api/auth/login
+    W-->>U: 200 AuthResponse
+```
+
+Si el login falla cinco veces, la API responde `423` con `Retry-After`; si se supera el límite por IP, `429` con `Retry-After`. El flujo `forgot-password` → `reset-password` emite y consume un código de reseteo y desbloquea la cuenta.
+
 ---
 
 ## 📚 Documentación
@@ -1454,7 +1516,7 @@ flowchart LR
 | [Swagger UI](http://localhost:8080/swagger-ui.html) | Documentación interactiva de todos los endpoints y esquema Bearer. |
 | [OpenAPI JSON](http://localhost:8080/v3/api-docs) | Especificación OpenAPI generada por springdoc. |
 | `README.md` | Arquitectura, configuración, endpoints e inventario de funcionalidades. |
-| [Diagramas](#-diagramas) | UML, Entidad-Relación y flujo de arquitectura. |
+| [Diagramas](#-diagramas) | UML, Entidad-Relación, arquitectura y secuencia. |
 
 ---
 

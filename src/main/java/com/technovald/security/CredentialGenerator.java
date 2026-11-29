@@ -3,19 +3,15 @@ package com.technovald.security;
 import com.technovald.exception.BusinessRuleException;
 import org.springframework.stereotype.Component;
 
-import java.security.SecureRandom;
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.function.Predicate;
 
-
+/**
+ * Genera usernames únicos a partir del nombre y el apellido.
+ */
 @Component
 public class CredentialGenerator {
-
-    /**
-     * Longitud exacta de las contraseñas generadas.
-     */
-    private static final int PASSWORD_LENGTH = 16;
 
     /**
      * Número máximo de candidatos que se prueban al buscar un username libre.
@@ -23,71 +19,10 @@ public class CredentialGenerator {
     private static final int USERNAME_MAX_ATTEMPTS = 100000;
 
     /**
-     * Mayúsculas sin la {@code I} ni la {@code O} (ambiguas con {@code 1} y
-     * {@code 0}).
-     */
-    private static final String UPPERCASE = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-
-    /**
-     * Minúsculas sin la {@code l} (ambigua con {@code 1}).
-     */
-    private static final String LOWERCASE = "abcdefghijkmnopqrstuvwxyz";
-
-    /**
-     * Dígitos sin el {@code 0} ni el {@code 1} (ambiguos con {@code O} y
-     * {@code l}).
-     */
-    private static final String DIGITS = "23456789";
-
-    /**
-     * Símbolos seguros para JSON, HTML y shell: sin comillas, sin barras, sin
-     * {@code < > &} y sin {@code $}.
-     */
-    private static final String SYMBOLS = "!@#%*+-=?_";
-
-    /**
-     * Alfabeto completo (67 caracteres) con el que se rellena el resto de la
-     * contraseña.
-     */
-    private static final String ALL_CHARS = UPPERCASE + LOWERCASE + DIGITS + SYMBOLS;
-
-    /**
      * Username base cuando ni el nombre ni el apellido aportan ningún carácter
      * válido.
      */
     private static final String USERNAME_FALLBACK = "usuario";
-
-    /**
-     * Fuente de aleatoriedad criptográfica del generador.
-     */
-    private final SecureRandom secureRandom = new SecureRandom();
-
-    /**
-     * Genera una contraseña temporal que cumple la política.
-     *
-     * <p>
-     * La composición mínima está garantizada por construcción: se colocan los
-     * cuatro caracteres obligatorios en las primeras posiciones, se rellena el
-     * resto con el alfabeto completo y se mezcla el array con Fisher-Yates.
-     * </p>
-     *
-     * @return contraseña en texto plano de {@value #PASSWORD_LENGTH}
-     *         caracteres.
-     */
-    public String generatePassword() {
-        char[] password = new char[PASSWORD_LENGTH];
-
-        password[0] = randomChar(UPPERCASE);
-        password[1] = randomChar(LOWERCASE);
-        password[2] = randomChar(DIGITS);
-        password[3] = randomChar(SYMBOLS);
-        for (int i = 4; i < PASSWORD_LENGTH; i++) {
-            password[i] = randomChar(ALL_CHARS);
-        }
-
-        shuffle(password);
-        return new String(password);
-    }
 
     /**
      * Genera un username único a partir del nombre y el apellido.
@@ -125,32 +60,6 @@ public class CredentialGenerator {
 
         throw new BusinessRuleException("No se pudo generar un username único para '"
                 + base + "' tras " + USERNAME_MAX_ATTEMPTS + " intentos");
-    }
-
-    /**
-     * Devuelve un carácter aleatorio del alfabeto indicado.
-     *
-     * @param alphabet conjunto de caracteres candidatos.
-     * @return carácter aleatorio del conjunto.
-     */
-    private char randomChar(String alphabet) {
-        return alphabet.charAt(secureRandom.nextInt(alphabet.length()));
-    }
-
-    /**
-     * Mezcla el array in-place con el algoritmo de Fisher-Yates usando
-     * {@link SecureRandom}, de modo que la posición de los caracteres
-     * obligatorios no sea predecible.
-     *
-     * @param chars array de caracteres que se mezcla.
-     */
-    private void shuffle(char[] chars) {
-        for (int i = chars.length - 1; i > 0; i--) {
-            int j = secureRandom.nextInt(i + 1);
-            char swap = chars[i];
-            chars[i] = chars[j];
-            chars[j] = swap;
-        }
     }
 
     /**
