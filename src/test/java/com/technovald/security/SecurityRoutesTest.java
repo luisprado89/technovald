@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -131,5 +132,23 @@ class SecurityRoutesTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"ana\",\"code\":\"abc\",\"newPassword\":\"corta\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void elLoginSeLimitaADiezPeticionesPorMinuto() throws Exception {
+        String cuerpo = "{\"username\":\"rate.limit\",\"password\":\"x\"}";
+
+        for (int i = 0; i < 10; i++) {
+            mockMvc.perform(post("/api/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(cuerpo))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpo))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"));
     }
 }

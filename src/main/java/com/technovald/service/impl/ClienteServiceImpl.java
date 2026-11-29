@@ -21,6 +21,7 @@ import com.technovald.repository.mysql.UsuarioRepository;
 import com.technovald.security.CredentialGenerator;
 import com.technovald.service.AuthCodeService;
 import com.technovald.service.ClienteService;
+import com.technovald.service.EmailNotifier;
 import com.technovald.service.EmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -60,6 +61,7 @@ public class ClienteServiceImpl implements ClienteService {
 
     private final AuthCodeService authCodeService;
     private final EmailService emailService;
+    private final EmailNotifier emailNotifier;
     /**
      * Registra un cliente pendiente de activación.
      *
@@ -125,7 +127,9 @@ public class ClienteServiceImpl implements ClienteService {
         clienteRepository.save(cliente);
 
         String codigo = authCodeService.emitir(usuario, PropositoCodigo.ACTIVACION_CUENTA);
-        emailService.sendActivationCodeEmail(email, username, persona.getNombre(), codigo);
+        String nombre = persona.getNombre();
+        emailNotifier.trasCommit(() ->
+                emailService.sendActivationCodeEmail(email, username, nombre, codigo));
 
         log.info("Cliente registrado pendiente de activación: username '{}' (cliente id {})",
                 username, cliente.getId());

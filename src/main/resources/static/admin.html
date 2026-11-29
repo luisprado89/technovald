@@ -80,15 +80,9 @@
                 </form>
 
                 <div id="exito-empleado" class="bloque-exito" hidden>
-                    <h3>Credenciales generadas</h3>
-                    <div class="credenciales">
-                        <div class="credencial"><span>Usuario</span><code id="empleado-username"></code></div>
-                        <div class="credencial"><span>Contraseña inicial</span><code id="empleado-password"></code></div>
-                    </div>
-                    <p class="hint">Rol: <span id="empleado-rol"></span>. Entrégalas en persona: no se vuelven a mostrar.</p>
-                    <div class="acciones bloque-acciones">
-                        <button type="button" class="btn btn--ghost btn--sm" id="btn-copiar">Copiar credenciales</button>
-                    </div>
+                    <h3>Empleado creado</h3>
+                    <p>Se ha enviado un código de activación a su correo.</p>
+                    <p class="hint">Usuario: <code id="empleado-username"></code>. Rol: <span id="empleado-rol"></span>.</p>
                 </div>
             </div>
         </section>
@@ -166,12 +160,12 @@
                     <div class="field full">
                         <label for="pass-nueva">Nueva contraseña</label>
                         <input id="pass-nueva" name="nueva" type="password"
-                               autocomplete="new-password" minlength="8" maxlength="64" required>
+                               autocomplete="new-password" minlength="10" maxlength="72" required>
                     </div>
                     <div class="field full">
                         <label for="pass-repetir">Repetir nueva contraseña</label>
                         <input id="pass-repetir" name="repetir" type="password"
-                               autocomplete="new-password" minlength="8" maxlength="64" required>
+                               autocomplete="new-password" minlength="10" maxlength="72" required>
                     </div>
                 </div>
                 <p class="hint">Al cambiarla se cierran todas las sesiones abiertas.</p>

@@ -18,6 +18,7 @@ import com.technovald.repository.mysql.PersonaRepository;
 import com.technovald.repository.mysql.UsuarioRepository;
 import com.technovald.security.CredentialGenerator;
 import com.technovald.service.AuthCodeService;
+import com.technovald.service.EmailNotifier;
 import com.technovald.service.EmailService;
 import com.technovald.service.EmpleadoService;
 import lombok.RequiredArgsConstructor;
@@ -54,6 +55,7 @@ public class EmpleadoServiceImpl implements EmpleadoService {
     private final PasswordEncoder passwordEncoder;
     private final AuthCodeService authCodeService;
     private final EmailService emailService;
+    private final EmailNotifier emailNotifier;
 
     /**
      * Da de alta un empleado con el rol recibido ({@code ADMIN} o
@@ -116,7 +118,9 @@ public class EmpleadoServiceImpl implements EmpleadoService {
         empleadoRepository.save(empleado);
 
         String codigo = authCodeService.emitir(usuario, PropositoCodigo.ACTIVACION_CUENTA);
-        emailService.sendActivationCodeEmail(email, username, persona.getNombre(), codigo);
+        String nombre = persona.getNombre();
+        emailNotifier.trasCommit(() ->
+                emailService.sendActivationCodeEmail(email, username, nombre, codigo));
 
         log.info("Empleado dado de alta pendiente de activación: username '{}' (empleado id {}, rol {})",
                 username, empleado.getId(), rol);
@@ -230,14 +234,18 @@ public class EmpleadoServiceImpl implements EmpleadoService {
             throw new BusinessRuleException("El empleado no tiene un usuario de acceso asociado");
         }
 
+        String email = persona.getEmail();
+        String username = usuario.getUsername();
+        String nombre = persona.getNombre();
+
         String codigo = authCodeService.emitir(usuario, PropositoCodigo.RESET_PASSWORD);
         usuario.invalidateTokens();
         usuarioRepository.save(usuario);
 
-        emailService.sendPasswordResetCodeEmail(persona.getEmail(), usuario.getUsername(),
-                persona.getNombre(), codigo);
+        emailNotifier.trasCommit(() ->
+                emailService.sendPasswordResetCodeEmail(email, username, nombre, codigo));
 
-        log.info("Código de reseteo emitido para el empleado '{}' (id {})", usuario.getUsername(), id);
+        log.info("Código de reseteo emitido para el empleado '{}' (id {})", username, id);
     }
 
     /**

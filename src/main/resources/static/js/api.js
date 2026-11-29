@@ -99,6 +99,12 @@ export const api = {
     forgotPassword: (email) =>
         request('/auth/forgot-password', { method: 'POST', body: { email }, conToken: false }),
 
+    activarCuenta: ({ username, code, newPassword }) =>
+        request('/auth/activate', { method: 'POST', body: { username, code, newPassword }, conToken: false }),
+
+    resetPassword: ({ username, code, newPassword }) =>
+        request('/auth/reset-password', { method: 'POST', body: { username, code, newPassword }, conToken: false }),
+
     changePassword: (currentPassword, newPassword) =>
         request('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } }),
 

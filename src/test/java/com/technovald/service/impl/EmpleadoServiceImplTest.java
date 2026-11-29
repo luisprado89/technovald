@@ -17,6 +17,7 @@ import com.technovald.repository.mysql.PersonaRepository;
 import com.technovald.repository.mysql.UsuarioRepository;
 import com.technovald.security.CredentialGenerator;
 import com.technovald.service.AuthCodeService;
+import com.technovald.service.EmailNotifier;
 import com.technovald.service.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -55,6 +58,7 @@ class EmpleadoServiceImplTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private AuthCodeService authCodeService;
     @Mock private EmailService emailService;
+    @Mock private EmailNotifier emailNotifier;
 
     @InjectMocks private EmpleadoServiceImpl empleadoService;
 
@@ -90,6 +94,11 @@ class EmpleadoServiceImplTest {
                 .rol(RolUsuario.TRABAJADOR)
                 .activo(true)
                 .build();
+
+        lenient().doAnswer(inv -> {
+            ((Runnable) inv.getArgument(0)).run();
+            return null;
+        }).when(emailNotifier).trasCommit(any());
     }
 
     private EmpleadoRegistroRequest registroRequest(RolUsuario rol) {

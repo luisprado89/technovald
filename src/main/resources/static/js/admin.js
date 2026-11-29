@@ -114,64 +114,23 @@ async function cargarEmpleados() {
     }
 }
 
-/* ---------- credenciales ---------- */
+/* ---------- alta y reseteo ---------- */
 
-function mostrarCredenciales(creado) {
+function mostrarAltaPendiente(creado) {
     $('#empleado-username').textContent = creado.username;
-    $('#empleado-password').textContent = creado.passwordInicial;
     $('#empleado-rol').textContent = creado.rol;
     $('#exito-empleado').hidden = false;
 }
 
-async function copiarCredenciales(username, password) {
-    try {
-        await navigator.clipboard.writeText(`Usuario: ${username}\nContraseña: ${password}`);
-        mostrarAviso('Credenciales copiadas al portapapeles.', 'ok');
-    } catch {
-        mostrarAviso('No se pudo copiar. Selecciona el texto a mano.', 'error');
-    }
-}
-
-/** Sustituye el detalle del modal por las credenciales del reset. */
-function mostrarCredencialesEnModal(creado) {
+/** Sustituye el detalle del modal por el aviso de código enviado. */
+function mostrarResetPendiente(username) {
     const titulo = document.createElement('h3');
-    titulo.textContent = 'Nueva contraseña temporal';
+    titulo.textContent = 'Código de reseteo enviado';
 
-    const credenciales = document.createElement('div');
-    credenciales.className = 'credenciales';
+    const texto = document.createElement('p');
+    texto.textContent = `Se ha enviado un código de reseteo al correo de ${username}.`;
 
-    const filaUsuario = document.createElement('div');
-    filaUsuario.className = 'credencial';
-    const etiquetaUsuario = document.createElement('span');
-    etiquetaUsuario.textContent = 'Usuario';
-    const codeUsuario = document.createElement('code');
-    codeUsuario.textContent = creado.username;
-    filaUsuario.append(etiquetaUsuario, codeUsuario);
-
-    const filaPassword = document.createElement('div');
-    filaPassword.className = 'credencial';
-    const etiquetaPassword = document.createElement('span');
-    etiquetaPassword.textContent = 'Contraseña';
-    const codePassword = document.createElement('code');
-    codePassword.textContent = creado.passwordInicial;
-    filaPassword.append(etiquetaPassword, codePassword);
-
-    credenciales.append(filaUsuario, filaPassword);
-
-    const hint = document.createElement('p');
-    hint.className = 'hint';
-    hint.textContent = 'Guárdala y entrégala en persona: no se vuelve a mostrar.';
-
-    const acciones = document.createElement('div');
-    acciones.className = 'acciones bloque-acciones';
-    const boton = document.createElement('button');
-    boton.type = 'button';
-    boton.className = 'btn btn--ghost btn--sm';
-    boton.textContent = 'Copiar credenciales';
-    boton.addEventListener('click', () => copiarCredenciales(creado.username, creado.passwordInicial));
-    acciones.appendChild(boton);
-
-    $('#modal-contenido').replaceChildren(titulo, credenciales, hint, acciones);
+    $('#modal-contenido').replaceChildren(titulo, texto);
 }
 
 /* ---------- modal de detalle ---------- */
@@ -331,8 +290,8 @@ $('#form-empleado').addEventListener('submit', async (event) => {
             datos.dni = datos.dni.trim().toUpperCase();
             const creado = await api.crearEmpleado(datos);
             formulario.reset();
-            mostrarCredenciales(creado);
-            mostrarAviso(`Empleado creado: ${creado.username}`, 'ok');
+            mostrarAltaPendiente(creado);
+            mostrarAviso(`Empleado creado: ${creado.username}. Se ha enviado un código de activación a su correo.`, 'ok');
         }
 
         await cargarEmpleados();
@@ -352,13 +311,6 @@ $('#btn-cancelar-edicion').addEventListener('click', () => {
 $('#btn-recargar').addEventListener('click', () => {
     ocultarAviso();
     cargarEmpleados();
-});
-
-$('#btn-copiar').addEventListener('click', () => {
-    copiarCredenciales(
-        $('#empleado-username').textContent,
-        $('#empleado-password').textContent,
-    );
 });
 
 $('#modal-editar').addEventListener('click', () => {
@@ -396,13 +348,11 @@ $('#modal-reset').addEventListener('click', async () => {
     const { id, username } = empleadoDetalle;
     const boton = $('#modal-reset');
 
-    const ok = await ejecutarConBoton(boton, 'Generando…', async () => {
-        const credenciales = await api.resetPasswordEmpleado(id);
-        mostrarCredencialesEnModal(credenciales);
-    });
+    const ok = await ejecutarConBoton(boton, 'Enviando…', () => api.resetPasswordEmpleado(id));
     if (!ok) return;
 
-    mostrarAviso(`Contraseña reseteada para ${username}.`, 'ok');
+    mostrarResetPendiente(username);
+    mostrarAviso(`Se ha enviado un código de reseteo a ${username}.`, 'ok');
     await cargarEmpleados();
 });
 

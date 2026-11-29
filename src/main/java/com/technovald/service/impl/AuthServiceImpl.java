@@ -18,6 +18,7 @@ import com.technovald.security.JwtService;
 import com.technovald.security.LoginAttemptService;
 import com.technovald.service.AuthCodeService;
 import com.technovald.service.AuthService;
+import com.technovald.service.EmailNotifier;
 import com.technovald.service.EmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -51,6 +52,7 @@ public class AuthServiceImpl implements AuthService {
     private final AuthCodeService authCodeService;
     private final LoginAttemptService loginAttemptService;
     private final EmailService emailService;
+    private final EmailNotifier emailNotifier;
     private final CustomUserDetailsService customUserDetailsService;
 
     @Override
@@ -143,14 +145,17 @@ public class AuthServiceImpl implements AuthService {
 
             // El nombre se lee antes de emitir: emitir limpia el contexto de persistencia.
             String nombre = usuario.getPersona().getNombre();
+            String username = usuario.getUsername();
             String codigo = authCodeService.emitir(usuario, purpose);
 
             if (purpose == PropositoCodigo.RESET_PASSWORD) {
-                emailService.sendPasswordResetCodeEmail(email, usuario.getUsername(), nombre, codigo);
+                emailNotifier.trasCommit(() ->
+                        emailService.sendPasswordResetCodeEmail(email, username, nombre, codigo));
             } else {
-                emailService.sendActivationCodeEmail(email, usuario.getUsername(), nombre, codigo);
+                emailNotifier.trasCommit(() ->
+                        emailService.sendActivationCodeEmail(email, username, nombre, codigo));
             }
-            log.info("Código de {} emitido para el usuario '{}'", purpose, usuario.getUsername());
+            log.info("Código de {} emitido para el usuario '{}'", purpose, username);
         });
     }
 

@@ -47,7 +47,10 @@ El control de acceso es **RBAC con JWT stateless** sobre tres roles: `ADMIN`, `T
 - **Arquitectura políglota** MySQL + MongoDB, con el EAN como identificador compartido.
 - **Autenticación JWT** con revocación de tokens por versión (`usuario.token_version`): cambiar o resetear la contraseña invalida al instante todos los JWT anteriores aunque no hayan expirado.
 - **RBAC de tres roles** aplicado en `SecurityConfig` por URL.
-- **Registro público de clientes con auto-login**: el alta devuelve un JWT listo para usar.
+- **Registro con activación por código**: el alta crea la cuenta inactiva y envía un código de 6 dígitos al correo; el usuario la activa fijando su propia contraseña.
+- **Login protegido**: bloqueo temporal de 15 minutos tras cinco fallos (`423` con `Retry-After`) y límite por IP de 10 peticiones por minuto.
+- **Recuperación y reseteo con códigos de un solo uso**: 6 dígitos, hash BCrypt, 10 minutos de validez y 5 intentos.
+- **Política de contraseñas** (`@StrongPassword`): mínimo 10 caracteres, tres de cuatro clases y lista de contraseñas comunes.
 - **Pedidos con congelación de precio**: el detalle guarda un *snapshot* del precio de venta en el momento de la compra, de modo que un cambio de tarifa posterior no altera pedidos históricos.
 - **Descuento de stock atómico**: la comprobación y el decremento se resuelven en una sola sentencia SQL, lo que elimina la ventana de concurrencia que permitía sobrevender.
 - **Recepción de reposición idempotente**: transición de estado condicional + incremento de stock atómico, de forma que dos peticiones simultáneas no dupliquen la entrada de mercancía.
@@ -60,7 +63,7 @@ El control de acceso es **RBAC con JWT stateless** sobre tres roles: `ADMIN`, `T
 - **Errores de MongoDB traducidos**: una clave duplicada (E11000) responde `409`; el resto, `500` con un mensaje genérico.
 - **Protección por defecto de la administración**: cualquier ruta bajo `/api/admin/**` exige `ADMIN` o `TRABAJADOR`, aunque no tenga una regla específica.
 - **Validación con cotas superiores**: reseñas de 2000 caracteres, respuestas de 5000 y cantidades de stock acotadas para evitar desbordamientos.
-- **Recuperación de contraseña por email**: simulación en consola en `dev` y Gmail SMTP en `prod`.
+- **Correos de activación y reseteo** con el código: simulación en consola en `dev` y Gmail SMTP en `prod`; el envío se hace después del commit.
 - **Documentación OpenAPI/Swagger** navegable y **migraciones Flyway** versionadas.
 - **Paginación** en los listados de clientes y pedidos.
 
@@ -110,7 +113,7 @@ graph TD
     Client["Cliente HTTP / Swagger / Postman"]
 
     subgraph Security["Capa transversal de seguridad"]
-        Filter["JwtAuthenticationFilter"]
+        Filter["RateLimitFilter + JwtAuthenticationFilter"]
         SecCfg["SecurityConfig<br/>reglas URL + CORS"]
     end
 
@@ -120,8 +123,8 @@ graph TD
     end
 
     subgraph App["Capa de aplicación"]
-        Services["Services (13 interfaces)"]
-        Impls["ServiceImpl (14)<br/>reglas de negocio"]
+        Services["Services (14 interfaces + EmailNotifier)"]
+        Impls["ServiceImpl (15)<br/>reglas de negocio"]
     end
 
     subgraph Mapping["Capa de mapeo"]
@@ -129,7 +132,7 @@ graph TD
     end
 
     subgraph Data["Capa de datos"]
-        RepoMy["Repositories JPA (10)"]
+        RepoMy["Repositories JPA (11)"]
         RepoMo["Repository Mongo (1)"]
     end
 
@@ -180,29 +183,32 @@ TechNovaLD/
 │   │   │   ├── controller/                     # 13 controladores REST
 │   │   │   ├── document/                       # 5 documentos MongoDB (catálogo)
 │   │   │   ├── dto/
-│   │   │   │   ├── request/                    # 18 DTOs de entrada
-│   │   │   │   ├── response/                   # 20 DTOs de salida
+│   │   │   │   ├── request/                    # 20 DTOs de entrada
+│   │   │   │   ├── response/                   # 19 DTOs de salida
 │   │   │   │   └── icecat/                     # 11 DTOs que reflejan la respuesta de Icecat
-│   │   │   ├── entity/                         # 10 entidades JPA (MySQL)
-│   │   │   ├── enums/                          # RolUsuario, EstadoPedido, EstadoSolicitud
-│   │   │   ├── exception/                      # Excepciones de dominio +
+│   │   │   ├── entity/                         # 11 entidades JPA (MySQL)
+│   │   │   ├── enums/                          # RolUsuario, EstadoPedido, EstadoSolicitud, PropositoCodigo
+│   │   │   ├── exception/                      # 5 excepciones de dominio +
 │   │   │   │                                   #  GlobalExceptionHandler
 │   │   │   ├── mapper/                         # 12 mappers Entity ↔ DTO
 │   │   │   ├── repository/
-│   │   │   │   ├── mysql/                      # 10 repositorios JPA + ProductoMasVendidoProjection
+│   │   │   │   ├── mysql/                      # 11 repositorios JPA + ProductoMasVendidoProjection
 │   │   │   │   └── mongo/                      # 1 repositorio MongoDB + ProductoDocumentoUpdates
-│   │   │   ├── security/                       # JwtService, JwtAuthenticationFilter,
-│   │   │   │                                   #  CustomUserDetailsService, CredentialGenerator
+│   │   │   ├── security/                       # JwtService, JwtAuthenticationFilter, RateLimitFilter,
+│   │   │   │                                   #  CustomUserDetailsService, CredentialGenerator,
+│   │   │   │                                   #  VerificationCodeGenerator, LoginAttemptService,
+│   │   │   │                                   #  AuthCodeAttemptService
 │   │   │   ├── seeder/                         # AdminBootstrapInitializer, DataInitializer
-│   │   │   └── service/                       # 13 interfaces (incluye EstadisticaService)
-│   │   │       └── impl/                       # 14 implementaciones
+│   │   │   ├── service/                        # 14 interfaces + EmailNotifier
+│   │   │   │   └── impl/                       # 15 implementaciones
 │   │   └── resources/
 │   │       ├── application.properties          # Configuración común
 │   │       ├── application-dev.properties      # Perfil dev (local / IDE)
 │   │       ├── application-prod.properties     # Perfil prod (SMTP y logs)
 │   │       ├── db/migration/
 │   │       │   ├── V1__init_schema.sql         # 10 tablas (columnas, PK, unique, FK)
-│   │       │   └── V2__add_proveedor_cif.sql   # CIF único y nullable en proveedor
+│   │       │   ├── V2__add_proveedor_cif.sql   # CIF único y nullable en proveedor
+│   │       │   └── V3__auth_codes_and_login_protection.sql # Códigos, intentos y bloqueo
 │   │       └── static/                         # Frontend de demostración (HTML, CSS y JS)
 │   └── test/
 │       └── java/com/technovald/
@@ -216,8 +222,12 @@ TechNovaLD/
 │           ├── security/
 │           │   ├── JwtAuthenticationFilterTest.java
 │           │   ├── JwtServiceTest.java
-│           │   └── SecurityRoutesTest.java
+│           │   ├── LoginAttemptServiceTest.java
+│           │   ├── RateLimitFilterTest.java
+│           │   ├── SecurityRoutesTest.java
+│           │   └── VerificationCodeGeneratorTest.java
 │           ├── service/impl/
+│           │   ├── AuthCodeServiceImplTest.java
 │           │   ├── AuthServiceImplTest.java
 │           │   ├── CatalogoServiceImplTest.java
 │           │   ├── CategoriaServiceImplTest.java
@@ -229,6 +239,8 @@ TechNovaLD/
 │           │   ├── PedidoServiceImplTest.java
 │           │   ├── ProveedorServiceImplTest.java
 │           │   └── SolicitudReposicionServiceImplTest.java
+│           ├── validation/
+│           │   └── StrongPasswordValidatorTest.java
 │           └── TechNovaLdApplicationTests.java # Test de carga de contexto
 ├── .env.example
 ├── .gitattributes
@@ -241,7 +253,7 @@ TechNovaLD/
 
 El árbol muestra el backend y sus recursos de configuración. `src/main/resources/static` incluye un frontend estático de demostración (tres páginas HTML, CSS y JS) que consume la API; no se documentan sus detalles. El fichero `.env` no se versiona.
 
-**Cómputo de ficheros:** 13 controladores + 13 interfaces de servicio + 14 implementaciones + 12 mappers + 10 entidades + 5 documentos + 3 enums + 49 DTOs + 11 repositorios + 1 proyección + 1 helper de escritura MongoDB + 5 excepciones + 4 clases de seguridad + 2 seeders + 3 clases de configuración + 1 cliente + 1 entrada = **148 ficheros Java**.
+**Cómputo de ficheros:** 13 controladores + 14 interfaces de servicio + 1 notificador + 15 implementaciones + 12 mappers + 11 entidades + 5 documentos + 4 enums + 50 DTOs + 11 repositorios JPA + 1 repositorio MongoDB + 1 proyección + 1 helper de escritura MongoDB + 5 excepciones + 1 manejador global + 8 clases de seguridad + 2 validadores + 2 seeders + 3 clases de configuración + 1 cliente + 1 entrada = **162 ficheros Java**.
 
 ---
 
@@ -468,6 +480,8 @@ No se deben escribir contraseñas directamente en los `.properties`: van en `.en
 |---|---|
 | `Communications link failure` | MySQL no está corriendo o el puerto/password del `.env` no coinciden. |
 | `Access denied for user ...` | Las credenciales del `.env` son locales y no se versionan. Asegúrate de que `MYSQL_USER` y `MYSQL_PASSWORD` coinciden con las de la instancia de MySQL. |
+| `423 Locked` | Cinco intentos fallidos. Espera 15 minutos o usa "olvidé mi contraseña" para desbloquear la cuenta. |
+| `429 Too Many Requests` | Límite por IP superado (10/min en login, 3/min en forgot-password). Espera lo que indique `Retry-After`. |
 | `Found non-empty schema ... but no schema history table` | El esquema lo creó Hibernate antes de Flyway. Bórralo y rearranca (ver paso 3). |
 | `Unable to connect to MongoDB` | MongoDB no está levantado, o `MONGO_URI` apunta a otro sitio. |
 | `WeakKeyException` de JJWT | El `JWT_SECRET` no está en Base64 o tiene menos de 256 bits. |
@@ -714,15 +728,15 @@ El compose publica MySQL en `3307` y MongoDB en `27018` para poder inspeccionarl
 ./mvnw test
 ```
 
-El proyecto cuenta con **124 pruebas**:
+El proyecto cuenta con **164 pruebas**:
 
 | Grupo | Pruebas | Necesita |
 |---|---:|---|
-| Unitarias y de controlador | 99 | Nada: Mockito, sin infraestructura |
-| Integración con Testcontainers | 10 | Docker |
-| Contexto y rutas (`TechNovaLdApplicationTests`, `SecurityRoutesTest`) | 15 | MySQL y MongoDB reales |
+| Unitarias y de controlador | 135 | Nada: Mockito, sin infraestructura |
+| Integración con Testcontainers | 11 | Docker |
+| Contexto y rutas (`TechNovaLdApplicationTests`, `SecurityRoutesTest`) | 18 | MySQL y MongoDB reales |
 
-Las 10 de integración levantan MySQL 8 y MongoDB efímeros con Testcontainers y cubren la sobreventa concurrente, la recepción idempotente, el Top 5 y las escrituras concurrentes del catálogo: dos reseñas simultáneas, dos respuestas simultáneas y guardado de la ficha mientras se comenta.
+Las 11 de integración levantan MySQL 8 y MongoDB efímeros con Testcontainers y cubren la sobreventa concurrente, la recepción idempotente, el Top 5, las escrituras concurrentes del catálogo y la persistencia del intento fallido de un código tras el rollback.
 
 `TechNovaLdApplicationTests` y `SecurityRoutesTest` arrancan el contexto real, así que necesitan MySQL, MongoDB y el `.env` disponibles; no hay un perfil de test separado. Para ejecutar solo la parte que no necesita infraestructura:
 
@@ -760,9 +774,29 @@ Base: `/api/auth`
 
 | Método | Ruta | Roles | Entrada | Salida | Descripción |
 |---|---|---|---|---|---|
-| `POST` | `/api/auth/login` | Público | Body: `LoginRequest` | `AuthResponse` | Autentica y devuelve el JWT y los datos del usuario. |
-| `POST` | `/api/auth/forgot-password` | Público | Body: `ForgotPasswordRequest` | `Void` (`204`) | Genera una contraseña temporal y la envía por email; responde `204` siempre. |
+| `POST` | `/api/auth/login` | Público | Body: `LoginRequest` | `AuthResponse` | Autentica y devuelve el JWT; bloquea tras cinco fallos. |
+| `POST` | `/api/auth/forgot-password` | Público | Body: `ForgotPasswordRequest` | `Void` (`204`) | Emite un código de reseteo (o de activación si la cuenta está pendiente) y lo envía por correo; `204` siempre. |
+| `POST` | `/api/auth/activate` | Público | Body: `ActivateAccountRequest` | `AuthResponse` | Activa la cuenta, fija la contraseña y devuelve el JWT; `200`. |
+| `POST` | `/api/auth/reset-password` | Público | Body: `ResetPasswordRequest` | `Void` (`204`) | Restablece la contraseña con el código y desbloquea la cuenta. |
 | `POST` | `/api/auth/change-password` | Autenticado | Body: `ChangePasswordRequest` | `Void` (`204`) | Cambia la contraseña e invalida los tokens anteriores. |
+
+#### Flujo de alta y activación
+
+1. `POST /api/clientes/register` responde `201` con `RegistroPendienteResponse`: no hay contraseña ni token.
+2. El usuario recibe un código de 6 dígitos (10 minutos, un solo uso).
+3. `POST /api/auth/activate` con `{username, code, newPassword}` responde `200` con `AuthResponse`. Desde ese momento puede entrar con su contraseña.
+
+```json
+{ "username": "ana.garcia", "code": "012345", "newPassword": "ClaveSegura1!" }
+```
+
+#### Flujo de recuperación
+
+1. `POST /api/auth/forgot-password` responde `204` siempre, exista o no el email.
+2. Si la cuenta está activa recibe un código de reseteo; si está pendiente, uno de activación.
+3. `POST /api/auth/reset-password` con `{username, code, newPassword}` responde `204`, desbloquea la cuenta e invalida los tokens.
+
+> Emitir un código nuevo invalida el anterior. Los códigos caducan a los 10 minutos y admiten 5 intentos.
 
 ### ClienteController
 
@@ -770,7 +804,7 @@ Base: `/api/clientes`
 
 | Método | Ruta | Roles | Entrada | Salida | Descripción |
 |---|---|---|---|---|---|
-| `POST` | `/api/clientes/register` | Público | Body: `ClienteRegistroRequest` | `ClienteRegistroResponse` | Registra un cliente y devuelve credenciales y token; `201`. |
+| `POST` | `/api/clientes/register` | Público | Body: `ClienteRegistroRequest` | `RegistroPendienteResponse` | Alta pendiente de activación; envía un código al correo; `201`. |
 | `GET` | `/api/clientes/me` | Autenticado (CLIENTE) | — | `ClienteResponse` | Perfil del cliente autenticado. |
 | `PUT` | `/api/clientes/me` | Autenticado (CLIENTE) | Body: `ClienteUpdateRequest` | `ClienteResponse` | Actualiza email, teléfono y dirección. |
 | `DELETE` | `/api/clientes/me` | CLIENTE | Body: `BajaCuentaClienteRequest` | `Void` (`204`) | Baja lógica de la cuenta propia con motivo; no elimina datos. |
@@ -828,13 +862,13 @@ Base: `/api/admin/empleados`
 
 | Método | Ruta | Roles | Entrada | Salida | Descripción |
 |---|---|---|---|---|---|
-| `POST` | `/api/admin/empleados` | ADMIN | Body: `EmpleadoRegistroRequest` | `EmpleadoRegistroResponse` | Alta de empleado; devuelve credenciales; `201`. |
+| `POST` | `/api/admin/empleados` | ADMIN | Body: `EmpleadoRegistroRequest` | `RegistroPendienteResponse` | Alta pendiente de activación; envía un código al empleado; `201`. |
 | `GET` | `/api/admin/empleados` | ADMIN | — | `List<EmpleadoResponse>` | Directorio completo. |
 | `GET` | `/api/admin/empleados/{id}` | ADMIN | Path: `id` | `EmpleadoResponse` | Detalle de un empleado. |
 | `PUT` | `/api/admin/empleados/{id}` | ADMIN | Path: `id`; Body: `EmpleadoUpdateRequest` | `EmpleadoResponse` | Edita datos y rol; DNI y username son inmutables. |
 | `DELETE` | `/api/admin/empleados/{id}` | ADMIN | Path: `id` | `Void` (`204`) | Baja lógica. |
 | `PATCH` | `/api/admin/empleados/{id}/reactivar` | ADMIN | Path: `id` | `Void` (`204`) | Reactiva el empleado. |
-| `POST` | `/api/admin/empleados/{id}/reset-password` | ADMIN | Path: `id` | `EmpleadoRegistroResponse` | Resetea la contraseña y devuelve la temporal. |
+| `POST` | `/api/admin/empleados/{id}/reset-password` | ADMIN | Path: `id` | `Void` (`204`) | Emite un código de reseteo y lo envía al correo del empleado. |
 
 ### AdminCategoriaController
 
@@ -952,7 +986,9 @@ Base: `/api/stats`
 |---|---|
 | `LoginRequest` | `username`, `password` |
 | `ForgotPasswordRequest` | `email` |
-| `ChangePasswordRequest` | `currentPassword`, `newPassword` |
+| `ActivateAccountRequest` | `username`, `code` (6 dígitos), `newPassword` (`@StrongPassword`) |
+| `ResetPasswordRequest` | `username`, `code` (6 dígitos), `newPassword` (`@StrongPassword`) |
+| `ChangePasswordRequest` | `currentPassword`, `newPassword` (`@StrongPassword`) |
 | `ClienteRegistroRequest` | `nombre`, `apellido`, `dni`, `email`, `telefono`, `direccion` |
 | `ClienteUpdateRequest` | `email`, `telefono`, `direccion` |
 | `BajaCuentaClienteRequest` | `motivo` (obligatorio, máximo 500 caracteres) |
@@ -974,10 +1010,9 @@ Base: `/api/stats`
 | DTO | Campos |
 |---|---|
 | `AuthResponse` | `token`, `username`, `rol`, `expiracion` |
-| `ClienteRegistroResponse` | `id`, `nombre`, `apellido`, `username`, `passwordInicial`, `rol`, `token` |
+| `RegistroPendienteResponse` | `id`, `nombre`, `apellido`, `username`, `rol`, `estado` (`PENDIENTE_ACTIVACION`), `mensaje` |
 | `ClienteResponse` | `id`, `nombre`, `apellido`, `email`, `telefono`, `direccion`, `activo` |
 | `ClienteAdminResponse` | `id`, `nombre`, `apellido`, `email`, `telefono`, `direccion`, `username`, `activo` |
-| `EmpleadoRegistroResponse` | `id`, `nombre`, `apellido`, `username`, `passwordInicial`, `rol` |
 | `EmpleadoResponse` | `id`, `nombre`, `apellido`, `email`, `telefono`, `direccion`, `username`, `rol`, `activo` |
 | `CategoriaResponse` | `id`, `nombre`, `descripcion`, `activo` |
 | `ProveedorResponse` | `id`, `nombreEmpresa`, `cif`, `contacto`, `telefono`, `email`, `direccion`, `activo` |
@@ -1009,11 +1044,12 @@ Los errores de negocio y validación usan un cuerpo uniforme:
 }
 ```
 
-- `400`: validación, regla de negocio, JSON ilegible o parámetro de ordenación inexistente (`?sort=inventado`).
+- `400`: validación (incluida una contraseña que no cumple `@StrongPassword`), regla de negocio, JSON ilegible o parámetro de ordenación inexistente (`?sort=inventado`).
 - `401` / `403`: los emite la cadena de filtros; pueden llegar sin cuerpo.
 - `404`: recurso inexistente.
 - `409`: conflicto de unicidad (DNI, email, EAN, CIF o nombre duplicados) o clave duplicada en MongoDB (E11000).
-- `423`: cuenta bloqueada temporalmente; incluye la cabecera `Retry-After` con los segundos restantes.
+- `423`: cuenta bloqueada por intentos fallidos; incluye la cabecera `Retry-After` con los segundos restantes.
+- `429`: límite por IP superado en login o en forgot-password; incluye `Retry-After`.
 - `503`: fallo al consultar Icecat.
 
 ### Documentación interactiva
@@ -1031,6 +1067,21 @@ El esquema `bearerAuth` está declarado en `OpenApiConfig` y se aplica globalmen
 Los endpoints públicos también muestran el candado porque el requisito de seguridad es global en la definición OpenAPI; el acceso real lo decide `SecurityConfig`.
 
 ---
+
+## 🔐 Seguridad
+
+| Medida | Detalle |
+|---|---|
+| Autenticación | JWT firmado con la clave de `JWT_SECRET`; JJWT deduce el algoritmo de su longitud (HS256/HS384/HS512). |
+| Revocación | `usuario.token_version` invalida todos los JWT al cambiar o resetear la contraseña. |
+| Autorización | RBAC por URL en `SecurityConfig`; `/api/admin/**` exige `ADMIN` o `TRABAJADOR` y la gestión de empleados, `ADMIN`. |
+| Contraseñas | BCrypt; `@StrongPassword` exige 10 caracteres, 3 de 4 clases, máximo 72 bytes y rechaza una lista de comunes. |
+| Códigos | 6 dígitos, hash BCrypt, 10 minutos, un solo uso y 5 intentos; emitir uno nuevo invalida el anterior. |
+| Bloqueo | Cinco fallos de login bloquean 15 minutos (`423` + `Retry-After`); el reseteo limpia el bloqueo. |
+| Rate limiting | 10 peticiones/minuto por IP en login y 3 en forgot-password (`429` + `Retry-After`), en memoria por instancia. |
+| Correos | El código no se devuelve por la API; en `dev` se imprime en consola y en `prod` solo viaja por correo, después del commit. |
+| Registro | La cuenta nace inactiva y con una contraseña aleatoria que no se comunica; solo la activación la habilita. |
+| Errores | Cuerpo uniforme; los 401/403 de la cadena pueden llegar sin cuerpo. |
 
 ## 📐 Diagramas
 
@@ -1356,7 +1407,8 @@ flowchart LR
     end
 
     subgraph API["API REST — Spring Boot"]
-        SEC["SecurityConfig\nJwtAuthenticationFilter"]
+        SEC["SecurityConfig\nRateLimitFilter + JwtAuthenticationFilter"]
+        AUTH["AuthCodeService\nLoginAttemptService"]
         CTRL["Controllers"]
         MAP["Mappers / DTOs"]
         SERV["Services"]
@@ -1381,6 +1433,8 @@ flowchart LR
     CTRL --> SERV
     SERV --> MAP
     SERV --> JPA
+    SERV --> AUTH
+    AUTH --> JPA
     SERV --> MONGO
     JPA --> MYSQL
     MONGO --> MONGO_DB
@@ -1409,11 +1463,11 @@ flowchart LR
 ### ✅ Implementado
 
 - ✅ Autenticación JWT y autorización por roles `ADMIN`, `TRABAJADOR` y `CLIENTE`.
-- ✅ Login, recuperación de contraseña y cambio de contraseña con invalidación de tokens (`tokenVersion`).
-- ✅ Correo de recuperación: simulado en `dev` y Gmail SMTP en `prod`.
+- ✅ Login con bloqueo por intentos, activación y reseteo con códigos de un solo uso, y cambio de contraseña con invalidación de tokens (`tokenVersion`).
+- ✅ Correos de activación y reseteo con código: simulados en `dev` y Gmail SMTP en `prod`, enviados después del commit.
 - ✅ Administrador inicial desde `.env`, con ficha de empleado asociada.
-- ✅ Clientes: alta pública, perfil propio, listado paginado, detalle, edición, baja administrativa, reactivación y baja voluntaria con motivo y notificación.
-- ✅ Empleados: alta con credenciales, directorio, detalle, edición, baja, reactivación y reseteo de contraseña.
+- ✅ Clientes: alta pública pendiente de activación por código, perfil propio, listado paginado, detalle, edición, baja administrativa, reactivación y baja voluntaria con motivo y notificación.
+- ✅ Empleados: alta pendiente de activación por código, directorio, detalle, edición, baja, reactivación y reseteo por código al correo.
 - ✅ Categorías: listado, alta, edición, baja y reactivación.
 - ✅ Proveedores: listado, activos, alta, edición, baja y reactivación.
 - ✅ Inventario: listado, stock bajo, alta, edición, ajuste de stock, baja y reactivación.
@@ -1424,17 +1478,17 @@ flowchart LR
 - ✅ Estadísticas: Top 5 de productos más vendidos, con consulta agregada y endpoint `GET /api/stats/productos-mas-vendidos` (solo ADMIN).
 - ✅ Paginación en clientes y pedidos; validación Jakarta; formato de error uniforme; Swagger con Bearer.
 - ✅ Concurrencia del catálogo: escrituras atómicas en MongoDB (`$push`, `$set` posicional), `upsert` que conserva las reseñas y tope de 50 reseñas por producto.
-- ✅ Errores traducidos: conflictos de unicidad de MySQL y claves duplicadas de MongoDB a `409`; `423` con `Retry-After` para cuentas bloqueadas.
+- ✅ Errores traducidos: conflictos de unicidad de MySQL y claves duplicadas de MongoDB a `409`; `423` con `Retry-After` para cuentas bloqueadas; `429` con `Retry-After` al superar el límite por IP.
 - ✅ Protección por defecto de `/api/admin/**` para cualquier controlador nuevo.
 - ✅ Flyway para MySQL, índices y colección de MongoDB, borrado lógico.
-- ✅ 124 pruebas automatizadas: 99 unitarias y de controlador, 10 de integración con Testcontainers y 15 de contexto y rutas.
+- ✅ 164 pruebas automatizadas: 135 unitarias y de controlador, 11 de integración con Testcontainers y 18 de contexto y rutas.
 - ✅ Datos de demostración: 20 clientes, 5 trabajadores, 6 categorías, 10 proveedores, 18 productos validados con Icecat, 10 reseñas, 5 pedidos y 3 reposiciones; seed `dev` idempotente y opt-in.
 - ✅ Docker/Compose: `Dockerfile` multi-stage, `.dockerignore`, MySQL 8, MongoDB 7, healthchecks, volúmenes, app en `prod` y seed one-shot en `dev`.
 
 ### ❌ Pendiente para la entrega final
 
 - ❌ Endurecimiento del servicio de correo: plantillas transaccionales, reintentos y aislamiento de fallos.
-- ❌ Reautenticación, limitación de intentos, rotación de secretos y auditoría de accesos.
+- ❌ Reautenticación, rate limiting distribuido, rotación de secretos y auditoría de accesos.
 - ❌ Panel/dashboard de métricas de ventas: gráficos, ingresos y evolución temporal.
 - ❌ Subida y almacenamiento de imágenes: hoy el catálogo guarda URLs.
 - ❌ Búsqueda, filtros y paginación en el catálogo y en los listados de administración.

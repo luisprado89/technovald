@@ -19,6 +19,7 @@ import com.technovald.security.CustomUserDetailsService;
 import com.technovald.security.JwtService;
 import com.technovald.security.LoginAttemptService;
 import com.technovald.service.AuthCodeService;
+import com.technovald.service.EmailNotifier;
 import com.technovald.service.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -61,6 +64,7 @@ class AuthServiceImplTest {
     @Mock private AuthCodeService authCodeService;
     @Mock private LoginAttemptService loginAttemptService;
     @Mock private EmailService emailService;
+    @Mock private EmailNotifier emailNotifier;
     @Mock private CustomUserDetailsService customUserDetailsService;
 
     @InjectMocks private AuthServiceImpl authService;
@@ -89,6 +93,11 @@ class AuthServiceImplTest {
                 .build();
 
         userDetails = User.withUsername("ana").password("oldHash").roles("ADMIN").build();
+
+        lenient().doAnswer(inv -> {
+            ((Runnable) inv.getArgument(0)).run();
+            return null;
+        }).when(emailNotifier).trasCommit(any());
     }
 
     @Test

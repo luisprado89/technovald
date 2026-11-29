@@ -11,7 +11,7 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => document.querySelectorAll(selector);
 
 const aviso = $('#aviso');
-let credencialesCreadas = null;
+let usuarioPendiente = null;
 
 function mostrarAviso(mensaje, tipo = 'error') {
     aviso.textContent = mensaje;
@@ -117,17 +117,47 @@ $('#form-registro').addEventListener('submit', async (event) => {
         datos.dni = datos.dni.trim().toUpperCase();
 
         const creado = await api.registrarCliente(datos);
-        credencialesCreadas = { username: creado.username, password: creado.passwordInicial };
+        usuarioPendiente = creado.username;
 
         $('#exito-username').textContent = creado.username;
-        $('#exito-password').textContent = creado.passwordInicial;
-        $$('.panel').forEach((panel) => {
-            panel.classList.toggle('is-active', panel.dataset.panel === 'exito');
-        });
+        mostrarPanel('exito');
         formulario.reset();
     } catch (error) {
         mostrarAviso(mensajeDe(error));
     } finally {
+        boton.disabled = false;
+        boton.textContent = textoOriginal;
+    }
+});
+
+$('#form-activar').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const formulario = event.currentTarget;
+    if (!formulario.reportValidity()) return;
+    if (!usuarioPendiente) {
+        mostrarAviso('Primero crea una cuenta para activarla.', 'error');
+        return;
+    }
+
+    const boton = formulario.querySelector('button[type="submit"]');
+    const textoOriginal = boton.textContent;
+    boton.disabled = true;
+    boton.textContent = 'Activando…';
+    ocultarAviso();
+
+    try {
+        const datos = new FormData(formulario);
+        const sesion = await api.activarCuenta({
+            username: usuarioPendiente,
+            code: datos.get('code').trim(),
+            newPassword: datos.get('newPassword'),
+        });
+        saveSession(sesion);
+        pintarSesion();
+        mostrarAviso('Cuenta activada. Abriendo tu panel…', 'ok');
+        window.location.href = HOME_POR_ROL[sesion.rol] ?? 'index.html';
+    } catch (error) {
+        mostrarAviso(mensajeDe(error));
         boton.disabled = false;
         boton.textContent = textoOriginal;
     }
@@ -147,7 +177,7 @@ $('#form-recuperar').addEventListener('submit', async (event) => {
     try {
         const datos = new FormData(formulario);
         await api.forgotPassword(datos.get('email').trim().toLowerCase());
-        mostrarAviso('Si el email está registrado, recibirás una contraseña temporal.', 'ok');
+        mostrarAviso('Si el email está registrado, recibirás un código para restablecer la contraseña.', 'ok');
         formulario.reset();
     } catch (error) {
         mostrarAviso(mensajeDe(error));
@@ -159,9 +189,8 @@ $('#form-recuperar').addEventListener('submit', async (event) => {
 
 $('#btn-ir-login').addEventListener('click', () => {
     mostrarPanel('login');
-    if (!credencialesCreadas) return;
-    $('#login-username').value = credencialesCreadas.username;
-    $('#login-password').value = credencialesCreadas.password;
+    if (!usuarioPendiente) return;
+    $('#login-username').value = usuarioPendiente;
     $('#login-password').focus();
 });
 

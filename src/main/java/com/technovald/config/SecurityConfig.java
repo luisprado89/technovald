@@ -1,6 +1,8 @@
 package com.technovald.config;
 
 import com.technovald.security.JwtAuthenticationFilter;
+import com.technovald.security.RateLimitFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -61,14 +63,18 @@ public class SecurityConfig {
             List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final RateLimitFilter rateLimitFilter;
 
     /**
-     * Construye la configuración con el filtro de autenticación por token.
+     * Construye la configuración con el filtro de autenticación por token y el de rate limiting.
      *
      * @param jwtAuthenticationFilter filtro que valida el token en cada petición.
+     * @param rateLimitFilter         filtro que limita login y recuperación por IP.
      */
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
+                          RateLimitFilter rateLimitFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.rateLimitFilter = rateLimitFilter;
     }
 
     /**
@@ -202,11 +208,27 @@ public class SecurityConfig {
                 .authenticationProvider(authenticationProvider)
 
                 /*
-                 * El filtro del token va antes del filtro de usuario y contraseña.
+                 * El filtro del token va antes del de usuario y contraseña; el
+                 * límite por IP se aplica antes que el del token.
                  */
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(rateLimitFilter, JwtAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    /**
+     * Evita que Spring Boot registre el filtro de límite dos veces: solo debe
+     * ejecutarse dentro de la cadena de seguridad.
+     *
+     * @param filter filtro de límite por IP.
+     * @return el registro deshabilitado.
+     */
+    @Bean
+    public FilterRegistrationBean<RateLimitFilter> rateLimitRegistration(RateLimitFilter filter) {
+        FilterRegistrationBean<RateLimitFilter> registro = new FilterRegistrationBean<>(filter);
+        registro.setEnabled(false);
+        return registro;
     }
 
     /**

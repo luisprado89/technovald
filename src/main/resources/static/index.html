@@ -58,7 +58,7 @@
 
         <form id="form-registro" class="panel" data-panel="registro" novalidate>
             <h2>Crear cuenta de cliente</h2>
-            <p class="lead">El sistema genera tu usuario y contraseña.</p>
+            <p class="lead">Te enviaremos un código de 6 dígitos para activar la cuenta.</p>
             <div class="grid">
                 <div class="field">
                     <label for="reg-nombre">Nombre</label>
@@ -94,7 +94,7 @@
 
         <form id="form-recuperar" class="panel" data-panel="recuperar" novalidate>
             <h2>Recuperar contraseña</h2>
-            <p class="lead">Te enviaremos una contraseña temporal al email de tu cuenta.</p>
+            <p class="lead">Te enviaremos un código de 6 dígitos a tu email.</p>
             <div class="grid">
                 <div class="field full">
                     <label for="rec-email">Email</label>
@@ -102,7 +102,7 @@
                            maxlength="100" required>
                 </div>
             </div>
-            <button class="btn" type="submit">Enviar contraseña temporal</button>
+            <button class="btn" type="submit">Enviar código</button>
             <p class="hint centro">
                 <button type="button" class="enlace" id="btn-volver-login">Volver al login</button>
             </p>
@@ -110,12 +110,29 @@
 
         <section id="panel-exito" class="panel" data-panel="exito">
             <h2>Cuenta creada</h2>
-            <p class="lead">Guarda estas credenciales: la contraseña no se vuelve a mostrar.</p>
-            <div class="credenciales">
-                <div class="credencial"><span>Usuario</span><code id="exito-username"></code></div>
-                <div class="credencial"><span>Contraseña inicial</span><code id="exito-password"></code></div>
-            </div>
-            <button class="btn" type="button" id="btn-ir-login">Entrar con estas credenciales</button>
+            <p class="lead">Revisa tu correo para activar tu cuenta. Te hemos enviado un código de 6 dígitos.</p>
+            <p class="hint">Usuario: <code id="exito-username"></code></p>
+
+            <form id="form-activar" novalidate>
+                <div class="grid">
+                    <div class="field full">
+                        <label for="act-code">Código de 6 dígitos</label>
+                        <input id="act-code" name="code" inputmode="numeric" pattern="[0-9]{6}"
+                               maxlength="6" autocomplete="one-time-code" required>
+                    </div>
+                    <div class="field full">
+                        <label for="act-password">Nueva contraseña</label>
+                        <input id="act-password" name="newPassword" type="password"
+                               autocomplete="new-password" minlength="10" required>
+                        <span class="hint">Mínimo 10 caracteres, con tres de: mayúscula, minúscula, número y símbolo.</span>
+                    </div>
+                </div>
+                <button class="btn" type="submit">Activar cuenta</button>
+            </form>
+
+            <p class="hint centro">
+                <button type="button" class="enlace" id="btn-ir-login">Ya la he activado: ir al login</button>
+            </p>
         </section>
 
     </section>
