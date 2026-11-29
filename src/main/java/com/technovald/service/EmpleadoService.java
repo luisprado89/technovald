@@ -62,12 +62,12 @@ public interface EmpleadoService {
     EmpleadoResponse updateEmpleado(Long id, EmpleadoUpdateRequest empleadoUpdateRequest);
 
     /**
-     * Baja lógica: desactiva el perfil y el usuario, que deja de poder entrar.
+     * Baja lógica: desactiva el empleado, la persona y el usuario.
      */
     void desactivarEmpleado(Long id);
 
     /**
-     * Reactiva el perfil y el usuario.
+     * Reactiva el empleado, la persona y el usuario.
      */
     void reactivarEmpleado(Long id);
 

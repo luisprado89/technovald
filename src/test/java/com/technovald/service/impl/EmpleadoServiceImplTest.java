@@ -210,28 +210,34 @@ class EmpleadoServiceImplTest {
     }
 
     @Test
-    void desactivaEmpleadoYUsuario() {
+    void desactivaEmpleadoPersonaYUsuario() {
         when(empleadoRepository.findById(3L)).thenReturn(Optional.of(empleado));
 
         empleadoService.desactivarEmpleado(3L);
 
         assertFalse(empleado.getActivo());
+        assertFalse(persona.getActivo());
         assertFalse(usuario.getActivo());
+        assertEquals(1, usuario.getTokenVersion().intValue());
         verify(empleadoRepository).save(empleado);
+        verify(personaRepository).save(persona);
         verify(usuarioRepository).save(usuario);
     }
 
     @Test
-    void reactivaEmpleadoYUsuario() {
+    void reactivaEmpleadoPersonaYUsuario() {
         empleado.setActivo(false);
+        persona.setActivo(false);
         usuario.setActivo(false);
         when(empleadoRepository.findById(3L)).thenReturn(Optional.of(empleado));
 
         empleadoService.reactivarEmpleado(3L);
 
         assertTrue(empleado.getActivo());
+        assertTrue(persona.getActivo());
         assertTrue(usuario.getActivo());
         verify(empleadoRepository).save(empleado);
+        verify(personaRepository).save(persona);
         verify(usuarioRepository).save(usuario);
     }
 }

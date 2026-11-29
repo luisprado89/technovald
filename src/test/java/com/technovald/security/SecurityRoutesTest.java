@@ -8,7 +8,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -150,5 +152,40 @@ class SecurityRoutesTest {
                         .content(cuerpo))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists("Retry-After"));
+    }
+
+    @Test
+    void trabajadorNoPuedeDarDeBajaEmpleados() throws Exception {
+        mockMvc.perform(delete("/api/admin/empleados/1")
+                        .with(user("trabajador").roles("TRABAJADOR")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void clienteNoPuedeDarDeBajaClientes() throws Exception {
+        mockMvc.perform(delete("/api/admin/clientes/1")
+                        .with(user("cliente").roles("CLIENTE")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void trabajadorNoPuedeDarseDeBajaComoCliente() throws Exception {
+        mockMvc.perform(delete("/api/clientes/me")
+                        .with(user("trabajador").roles("TRABAJADOR")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void trabajadorPuedeAccederAlBorradoDeClientes() throws Exception {
+        mockMvc.perform(delete("/api/admin/clientes/999999")
+                        .with(user("trabajador").roles("TRABAJADOR")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void clienteNoPuedeReactivarEmpleados() throws Exception {
+        mockMvc.perform(patch("/api/admin/empleados/1/reactivar")
+                        .with(user("cliente").roles("CLIENTE")))
+                .andExpect(status().isForbidden());
     }
 }

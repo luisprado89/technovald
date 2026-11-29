@@ -367,6 +367,10 @@ public class ClienteServiceImpl implements ClienteService {
         Usuario usuario = persona.getUsuario();
         if (usuario != null) {
             usuario.setActivo(activo);
+            if (!activo) {
+                // Una baja invalida los JWT: no deben revivir al reactivar la cuenta.
+                usuario.invalidateTokens();
+            }
             usuarioRepository.save(usuario);
         }
     }

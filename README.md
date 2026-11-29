@@ -728,13 +728,13 @@ El compose publica MySQL en `3307` y MongoDB en `27018` para poder inspeccionarl
 ./mvnw test
 ```
 
-El proyecto cuenta con **164 pruebas**:
+El proyecto cuenta con **169 pruebas**:
 
 | Grupo | Pruebas | Necesita |
 |---|---:|---|
 | Unitarias y de controlador | 135 | Nada: Mockito, sin infraestructura |
 | Integración con Testcontainers | 11 | Docker |
-| Contexto y rutas (`TechNovaLdApplicationTests`, `SecurityRoutesTest`) | 18 | MySQL y MongoDB reales |
+| Contexto y rutas (`TechNovaLdApplicationTests`, `SecurityRoutesTest`) | 23 | MySQL y MongoDB reales |
 
 Las 11 de integración levantan MySQL 8 y MongoDB efímeros con Testcontainers y cubren la sobreventa concurrente, la recepción idempotente, el Top 5, las escrituras concurrentes del catálogo y la persistencia del intento fallido de un código tras el rollback.
 
@@ -869,6 +869,20 @@ Base: `/api/admin/empleados`
 | `DELETE` | `/api/admin/empleados/{id}` | ADMIN | Path: `id` | `Void` (`204`) | Baja lógica. |
 | `PATCH` | `/api/admin/empleados/{id}/reactivar` | ADMIN | Path: `id` | `Void` (`204`) | Reactiva el empleado. |
 | `POST` | `/api/admin/empleados/{id}/reset-password` | ADMIN | Path: `id` | `Void` (`204`) | Emite un código de reseteo y lo envía al correo del empleado. |
+
+#### Bajas y reactivaciones
+
+| Operación | Endpoint | Rol | Filas que cambian |
+|---|---|---|---|
+| Baja propia | `DELETE /api/clientes/me` | CLIENTE | `cliente`, `persona`, `usuario` → `activo = false` |
+| Baja de cliente | `DELETE /api/admin/clientes/{id}` | ADMIN / TRABAJADOR | `cliente`, `persona`, `usuario` → `activo = false` |
+| Reactivación de cliente | `PATCH /api/admin/clientes/{id}/reactivar` | ADMIN / TRABAJADOR | `cliente`, `persona`, `usuario` → `activo = true` |
+| Baja de empleado | `DELETE /api/admin/empleados/{id}` | ADMIN | `empleado`, `persona`, `usuario` → `activo = false` |
+| Reactivación de empleado | `PATCH /api/admin/empleados/{id}/reactivar` | ADMIN | `empleado`, `persona`, `usuario` → `activo = true` |
+
+Ninguna baja elimina datos: solo cambia `activo`. La reactivación invierte las tres filas. La baja incrementa además `usuario.token_version`, así que los JWT anteriores no vuelven a valer al reactivar la cuenta. El `JwtAuthenticationFilter` recarga el usuario activo en cada petición, así que mientras la cuenta está desactivada el token tampoco sirve.
+
+La baja propia exige un motivo (`BajaCuentaClienteRequest`) y envía un correo; la administrativa no pide motivo. La reactivación no cambia la contraseña ni limpia el bloqueo por intentos: si la cuenta estaba bloqueada, caduca a los 15 minutos o se limpia con `reset-password`.
 
 ### AdminCategoriaController
 
@@ -1543,7 +1557,7 @@ Si el login falla cinco veces, la API responde `423` con `Retry-After`; si se su
 - ✅ Errores traducidos: conflictos de unicidad de MySQL y claves duplicadas de MongoDB a `409`; `423` con `Retry-After` para cuentas bloqueadas; `429` con `Retry-After` al superar el límite por IP.
 - ✅ Protección por defecto de `/api/admin/**` para cualquier controlador nuevo.
 - ✅ Flyway para MySQL, índices y colección de MongoDB, borrado lógico.
-- ✅ 164 pruebas automatizadas: 135 unitarias y de controlador, 11 de integración con Testcontainers y 18 de contexto y rutas.
+- ✅ 169 pruebas automatizadas: 135 unitarias y de controlador, 11 de integración con Testcontainers y 23 de contexto y rutas.
 - ✅ Datos de demostración: 20 clientes, 5 trabajadores, 6 categorías, 10 proveedores, 18 productos validados con Icecat, 10 reseñas, 5 pedidos y 3 reposiciones; seed `dev` idempotente y opt-in.
 - ✅ Docker/Compose: `Dockerfile` multi-stage, `.dockerignore`, MySQL 8, MongoDB 7, healthchecks, volúmenes, app en `prod` y seed one-shot en `dev`.
 

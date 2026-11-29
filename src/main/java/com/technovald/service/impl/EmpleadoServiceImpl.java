@@ -195,28 +195,22 @@ public class EmpleadoServiceImpl implements EmpleadoService {
     }
 
     /**
-     * Baja lógica: desactiva el perfil y el usuario, impidiendo su login.
+     * Baja lógica: desactiva el empleado, la persona y el usuario.
      */
     @Override
     @Transactional
     public void desactivarEmpleado(Long id) {
-        Empleado empleado = empleadoPorId(id);
-        empleado.setActivo(false);
-        empleadoRepository.save(empleado);
-        cambiarActivoUsuario(empleado, false);
+        cambiarEstadoEmpleado(empleadoPorId(id), false);
         log.info("Empleado desactivado: id {}", id);
     }
 
     /**
-     * Reactiva el perfil y el usuario, permitiendo de nuevo su login.
+     * Reactiva el empleado, la persona y el usuario.
      */
     @Override
     @Transactional
     public void reactivarEmpleado(Long id) {
-        Empleado empleado = empleadoPorId(id);
-        empleado.setActivo(true);
-        empleadoRepository.save(empleado);
-        cambiarActivoUsuario(empleado, true);
+        cambiarEstadoEmpleado(empleadoPorId(id), true);
         log.info("Empleado reactivado: id {}", id);
     }
 
@@ -268,12 +262,24 @@ public class EmpleadoServiceImpl implements EmpleadoService {
     }
 
     /**
-     * Sincroniza el estado activo/inactivo del usuario asociado al empleado.
+     * Sincroniza el estado activo/inactivo en las tres tablas vinculadas
+     * (empleado, persona y usuario) para evitar incoherencias.
      */
-    private void cambiarActivoUsuario(Empleado empleado, boolean activo) {
-        Usuario usuario = empleado.getPersona().getUsuario();
+    private void cambiarEstadoEmpleado(Empleado empleado, boolean activo) {
+        empleado.setActivo(activo);
+        empleadoRepository.save(empleado);
+
+        Persona persona = empleado.getPersona();
+        persona.setActivo(activo);
+        personaRepository.save(persona);
+
+        Usuario usuario = persona.getUsuario();
         if (usuario != null) {
             usuario.setActivo(activo);
+            if (!activo) {
+                // Una baja invalida los JWT: no deben revivir al reactivar la cuenta.
+                usuario.invalidateTokens();
+            }
             usuarioRepository.save(usuario);
         }
     }

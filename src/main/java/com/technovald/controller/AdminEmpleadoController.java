@@ -103,8 +103,8 @@ public class AdminEmpleadoController {
     /**
      * Realiza la baja lógica de un empleado.
      *
-     * <p>No elimina los datos de la base de datos. Desactiva el perfil y el
-     * usuario para impedir que el empleado pueda iniciar sesión.</p>
+     * <p>No elimina los datos de la base de datos. Desactiva el empleado, la
+     * persona y el usuario para impedir que pueda iniciar sesión.</p>
      *
      * @param id identificador del empleado a desactivar.
      */
@@ -117,8 +117,8 @@ public class AdminEmpleadoController {
     /**
      * Reactiva a un empleado previamente dado de baja.
      *
-     * <p>Vuelve a habilitar el acceso del usuario, permitiéndole iniciar sesión
-     * de nuevo si dispone de sus credenciales.</p>
+     * <p>Vuelve a habilitar el empleado, la persona y el usuario, permitiéndole
+     * iniciar sesión de nuevo si dispone de sus credenciales.</p>
      *
      * @param id identificador del empleado a reactivar.
      */

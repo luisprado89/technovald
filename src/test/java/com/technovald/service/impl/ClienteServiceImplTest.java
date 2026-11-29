@@ -225,6 +225,7 @@ class ClienteServiceImplTest {
         assertFalse(cliente.getActivo());
         assertFalse(persona.getActivo());
         assertFalse(usuario.getActivo());
+        assertEquals(1, usuario.getTokenVersion().intValue());
         verify(clienteRepository).save(cliente);
         verify(personaRepository).save(persona);
         verify(usuarioRepository).save(usuario);
@@ -261,6 +262,7 @@ class ClienteServiceImplTest {
         assertFalse(cliente.getActivo());
         assertFalse(persona.getActivo());
         assertFalse(usuario.getActivo());
+        assertEquals(1, usuario.getTokenVersion().intValue());
         verify(emailService).sendBajaCuentaEmail(
                 "ana@test.local", "Ana", "No me gusta la tienda");
     }
