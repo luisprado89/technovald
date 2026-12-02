@@ -1329,7 +1329,7 @@ classDiagram
     ProductoInventario "1" -- "0..*" SolicitudReposicion : origina
     Proveedor "1" -- "0..*" SolicitudReposicion : atiende
     Empleado "1" -- "0..*" SolicitudReposicion : gestiona
-    ProductoDocumento "1" -- "1" ProductoInventario : EAN lógico
+    ProductoDocumento "0..1" -- "0..1" ProductoInventario : EAN lógico
     ProductoDocumento *-- "0..*" Imagen : contiene
     ProductoDocumento *-- "0..*" EspecificacionGrupo : agrupa
     EspecificacionGrupo *-- "1..*" EspecificacionItem : incluye
