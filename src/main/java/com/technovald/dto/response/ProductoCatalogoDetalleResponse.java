@@ -16,6 +16,9 @@ public class ProductoCatalogoDetalleResponse {
     /** Id de la ficha en MongoDB. */
     private String id;
 
+    /** Id del producto en MySQL (ProductoInventario): lo usan pedidos y comentarios. */
+    private Long productoInventarioId;
+
     /** EAN del producto. */
     private String ean;
 

@@ -82,6 +82,7 @@ public class ProductoCatalogoMapper {
     public ProductoCatalogoResumenResponse toResumen(ProductoDocumento documento, ProductoInventario inventario) {
         return ProductoCatalogoResumenResponse.builder()
                 .id(documento.getId())
+                .productoInventarioId(inventario != null ? inventario.getId() : null)
                 .ean(documento.getEan())
                 .nombreCorto(documento.getNombreCorto())
                 .marca(documento.getMarca())
@@ -103,6 +104,7 @@ public class ProductoCatalogoMapper {
     public ProductoCatalogoDetalleResponse toDetalle(ProductoDocumento documento, ProductoInventario inventario) {
         return ProductoCatalogoDetalleResponse.builder()
                 .id(documento.getId())
+                .productoInventarioId(inventario != null ? inventario.getId() : null)
                 .ean(documento.getEan())
                 .titulo(documento.getTitulo())
                 .nombreCorto(documento.getNombreCorto())
