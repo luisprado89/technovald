@@ -45,7 +45,7 @@ El control de acceso es **RBAC con JWT stateless** sobre tres roles: `ADMIN`, `T
 ## 🌟 Características principales
 
 - **Arquitectura políglota** MySQL + MongoDB, con el EAN como identificador compartido.
-- **Autenticación JWT** con revocación de tokens por versión (`usuario.token_version`): cambiar o resetear la contraseña invalida al instante todos los JWT anteriores aunque no hayan expirado.
+- **Autenticación JWT** con revocación de tokens por versión (`usuario.token_version`): cambiar o resetear la contraseña, activar la cuenta, emitir un reseteo desde administración y cualquier baja de cliente o empleado invalidan al instante todos los JWT anteriores aunque no hayan expirado.
 - **RBAC de tres roles** aplicado en `SecurityConfig` por URL.
 - **Registro con activación por código**: el alta crea la cuenta inactiva y envía un código de 6 dígitos al correo; el usuario la activa fijando su propia contraseña.
 - **Login protegido**: bloqueo temporal de 15 minutos tras cinco fallos (`423` con `Retry-After`) y límite por IP de 10 peticiones por minuto.
@@ -54,7 +54,7 @@ El control de acceso es **RBAC con JWT stateless** sobre tres roles: `ADMIN`, `T
 - **Pedidos con congelación de precio**: el detalle guarda un *snapshot* del precio de venta en el momento de la compra, de modo que un cambio de tarifa posterior no altera pedidos históricos.
 - **Descuento de stock atómico**: la comprobación y el decremento se resuelven en una sola sentencia SQL, lo que elimina la ventana de concurrencia que permitía sobrevender.
 - **Recepción de reposición idempotente**: transición de estado condicional + incremento de stock atómico, de forma que dos peticiones simultáneas no dupliquen la entrada de mercancía.
-- **Borrado lógico (soft delete) universal** mediante la columna `activo`, con baja en cascada gestionada por los servicios.
+- **Borrado lógico (soft delete) universal** mediante la columna `activo`. La baja de un cliente o empleado se propaga a su persona y su usuario; la baja de una categoría o un proveedor **no** afecta a sus productos, que siguen activos.
 - **Baja voluntaria con motivo y notificación**: `DELETE /api/clientes/me` identifica al cliente por el JWT, desactiva cliente, persona y usuario sin borrar datos, y envía un correo o log con el motivo indicado.
 - **Sincronización con Icecat** para descargar y mapear fichas técnicas reales a MongoDB, preservando los comentarios existentes al re-sincronizar.
 - **Reseñas con respuesta oficial** del personal y bandeja de comentarios pendientes, resuelta con un *pipeline* de agregación de MongoDB.
@@ -723,6 +723,12 @@ Antes de levantar el compose, revisa en `.env`:
 
 El compose publica MySQL en `3307` y MongoDB en `27018` para poder inspeccionarlos desde el host sin chocar con los servicios locales. La app usa `mysql:3306` y `mongodb:27017` dentro de la red del compose. En producción real, esos puertos de bases deberían quitarse del compose y dejarse solo la API detrás de un proxy.
 
+Además, en el compose actual:
+
+- MongoDB no tiene autenticación y MySQL usa `root` como contraseña de root por defecto si no defines `MYSQL_ROOT_PASSWORD`.
+- La app corre en `prod` con `server.forward-headers-strategy=framework` pero se publica directamente en `8081`, sin proxy: un cliente puede falsear `X-Forwarded-For` y saltarse el límite por IP.
+- El servicio `seed` (perfil `dev`) escribe en los **mismos volúmenes** que la app: crea `cliente01..cliente20` y `trabajador01..trabajador05` con una contraseña común conocida. No lo ejecutes sobre datos reales.
+
 ---
 
 ## 🧪 Cómo ejecutar los tests
@@ -735,11 +741,11 @@ El compose publica MySQL en `3307` y MongoDB en `27018` para poder inspeccionarl
 ./mvnw test
 ```
 
-El proyecto cuenta con **172 pruebas**:
+El proyecto cuenta con **175 pruebas** (`@Test`):
 
 | Grupo | Pruebas | Necesita |
 |---|---:|---|
-| Unitarias y de controlador | 138 | Nada: Mockito, sin infraestructura |
+| Unitarias y de controlador | 141 | Nada: Mockito, sin infraestructura |
 | Integración con Testcontainers | 11 | Docker |
 | Contexto y rutas (`TechNovaLdApplicationTests`, `SecurityRoutesTest`) | 23 | MySQL y MongoDB reales |
 
@@ -761,12 +767,14 @@ Las 11 de integración levantan MySQL 8 y MongoDB efímeros con Testcontainers y
 
 El único usuario inicial es el **administrador** que crea `AdminBootstrapInitializer` cuando la tabla `usuario` está vacía, a partir de `BOOTSTRAP_ADMIN_USERNAME` y `BOOTSTRAP_ADMIN_PASSWORD`. Se le asocia una ficha de empleado.
 
+> **Importante:** `BOOTSTRAP_ADMIN_PASSWORD` **no** pasa por `@StrongPassword`; el bootstrap acepta cualquier valor no vacío. Usa una contraseña de al menos 10 caracteres con tres de las cuatro clases, igual que la política del resto de cuentas. El administrador se crea con email técnico `<BOOTSTRAP_ADMIN_USERNAME>@technovald.local` y DNI `00000000T`: ese correo no existe, así que **forgot-password no le sirve** hasta que otro ADMIN le cambie el email por uno real. Tampoco hay protección contra desactivar o degradar al último ADMIN.
+
 Reglas:
 
 1. **Las contraseñas no se escriben en este documento.** El `.env` de tu máquina contiene las credenciales locales.
 2. **El `.env` está en `.gitignore` y no se versiona.** Contiene `JWT_SECRET`, `MYSQL_PASSWORD`, `GMAIL_APP_PASSWORD` e `ICECAT_TOKEN`. Antes de cualquier `git add`, comprueba que no aparece.
 3. **El bootstrap es fail-fast.** Si la tabla `usuario` está vacía y faltan las variables, la aplicación se niega a arrancar antes que crear un administrador con credenciales por defecto.
-4. **Cambiar o resetear la contraseña invalida todos los JWT anteriores** gracias al contador `token_version`.
+4. **Cambiar o resetear la contraseña invalida todos los JWT anteriores** gracias al contador `token_version` (también la activación, el reseteo emitido por un ADMIN y las bajas).
 5. **Si alguna vez se filtra una credencial**, rota el secreto correspondiente y cambia la contraseña del usuario afectado.
 
 ---
@@ -947,6 +955,10 @@ Base: `/api/catalogo`
 
 El detalle responde `404` si la ficha no está activa. El listado no pagina.
 
+Las dos respuestas incluyen dos identificadores distintos: `id` es el `_id` de la ficha en MongoDB y `productoInventarioId` es el id de `producto_inventario` en MySQL (`null` si el EAN no está en inventario). Pedidos (`DetallePedidoRequest.productoId`) y reseñas (`ComentarioRequest.productoInventarioId`) usan siempre `productoInventarioId`.
+
+Precio, stock y `disponible` se calculan con el producto de inventario aunque esté dado de baja; en ese caso el pedido responde `404`. El frontend debe tratar como no comprable un producto cuyo inventario esté inactivo.
+
 ### AdminCatalogoController
 
 Base: `/api/admin/catalogo`
@@ -1045,8 +1057,8 @@ Base: `/api/stats`
 | `ProveedorResponse` | `id`, `nombreEmpresa`, `cif`, `contacto`, `telefono`, `email`, `direccion`, `activo` |
 | `ProductoInventarioResponse` | `id`, `ean`, `nombreCorto`, `stockActual`, `stockMinimo`, `precioCompra`, `precioVenta`, `marca`, `categoriaId`, `categoriaNombre`, `proveedorId`, `proveedorNombre`, `activo` |
 | `ProductoMasVendidoResponse` | `nombreProducto`, `marca`, `cantidadTotalVendida` |
-| `ProductoCatalogoResumenResponse` | `id`, `ean`, `nombreCorto`, `marca`, `categoria`, `precioVenta`, `stockActual`, `disponible`, `imagenPrincipalUrl` |
-| `ProductoCatalogoDetalleResponse` | `id`, `ean`, `titulo`, `nombreCorto`, `marca`, `categoria`, `descripcionCorta`, `descripcionLarga`, `imagenes`, `especificaciones`, `comentarios`, `precioVenta`, `stockActual`, `disponible`, `fechaSincronizacion`, `activo` |
+| `ProductoCatalogoResumenResponse` | `id`, `productoInventarioId`, `ean`, `nombreCorto`, `marca`, `categoria`, `precioVenta`, `stockActual`, `disponible`, `imagenPrincipalUrl` |
+| `ProductoCatalogoDetalleResponse` | `id`, `productoInventarioId`, `ean`, `titulo`, `nombreCorto`, `marca`, `categoria`, `descripcionCorta`, `descripcionLarga`, `imagenes`, `especificaciones`, `comentarios`, `precioVenta`, `stockActual`, `disponible`, `fechaSincronizacion`, `activo` |
 | `ImagenResponse` | `urlAlta`, `urlMedia`, `esPrincipal` |
 | `EspecificacionGrupo` / `EspecificacionItem` | Tipos anidados del detalle: `grupo`, `items`; `nombre`, `valor` |
 | `ComentarioResponse` | `id`, `clienteId`, `nombreCliente`, `texto`, `valoracion`, `fechaCreacion`, `respuestaOficial`, `nombreRespondedor`, `usernameRespondedor`, `fechaRespuesta` |
@@ -1101,15 +1113,15 @@ Los endpoints públicos también muestran el candado porque el requisito de segu
 | Medida | Detalle |
 |---|---|
 | Autenticación | JWT firmado con la clave de `JWT_SECRET`; JJWT deduce el algoritmo de su longitud (HS256/HS384/HS512). |
-| Revocación | `usuario.token_version` invalida todos los JWT al cambiar o resetear la contraseña. |
+| Revocación | `usuario.token_version` invalida todos los JWT al cambiar o resetear la contraseña, al activar la cuenta, cuando un ADMIN emite un reseteo para un empleado y en cualquier baja de cliente o empleado. El rol se relee de la base en cada petición. |
 | Autorización | RBAC por URL en `SecurityConfig`; `/api/admin/**` exige `ADMIN` o `TRABAJADOR` y la gestión de empleados, `ADMIN`. |
 | Contraseñas | BCrypt; `@StrongPassword` exige 10 caracteres, 3 de 4 clases, máximo 72 bytes y rechaza una lista de comunes. |
 | Códigos | 6 dígitos, hash BCrypt, 10 minutos, un solo uso y 5 intentos; emitir uno nuevo invalida el anterior. |
 | Bloqueo | Cinco fallos de login bloquean 15 minutos (`423` + `Retry-After`); el reseteo limpia el bloqueo. |
-| Rate limiting | 10 peticiones/minuto por IP en login y 3 en forgot-password (`429` + `Retry-After`), en memoria por instancia. |
+| Rate limiting | 10 peticiones/minuto por IP en login y 3 en forgot-password (`429` + `Retry-After`), en memoria por instancia. `activate`, `reset-password` y `clientes/register` **no** tienen límite por IP; los códigos se protegen con su tope de 5 intentos. En `prod` la IP sale de `X-Forwarded-For` (`server.forward-headers-strategy=framework`), por lo que el límite solo es fiable detrás de un proxy que sobrescriba esa cabecera. |
 | Correos | El código no se devuelve por la API; en `dev` se imprime en consola y en `prod` solo viaja por correo, después del commit. |
 | Registro | La cuenta nace inactiva y con una contraseña aleatoria que no se comunica; solo la activación la habilita. |
-| Errores | Cuerpo uniforme para `400`, `404`, `409`, `423`, `429`, `500` y `503` (Icecat); los `401`/`403` de la cadena pueden llegar sin cuerpo. |
+| Errores | Cuerpo uniforme para `400`, `404`, `409`, `423`, `429`, `500` y `503` (Icecat); los `401`/`403` de la cadena pueden llegar sin cuerpo. Un parámetro de ruta o de consulta con tipo no válido (por ejemplo `nuevoEstado=FOO` o `/{id}` no numérico) no tiene manejador propio y hoy responde `500`. |
 
 ## 📐 Diagramas
 
@@ -1580,7 +1592,7 @@ Si el login falla cinco veces, `LoginAttemptService` bloquea la cuenta 15 minuto
 - ✅ Errores traducidos: conflictos de unicidad de MySQL y claves duplicadas de MongoDB a `409`; `423` con `Retry-After` para cuentas bloqueadas; `429` con `Retry-After` al superar el límite por IP.
 - ✅ Protección por defecto de `/api/admin/**` para cualquier controlador nuevo.
 - ✅ Flyway para MySQL, índices y colección de MongoDB, borrado lógico.
-- ✅ 172 pruebas automatizadas: 138 unitarias y de controlador, 11 de integración con Testcontainers y 23 de contexto y rutas.
+- ✅ 175 pruebas automatizadas: 141 unitarias y de controlador, 11 de integración con Testcontainers y 23 de contexto y rutas.
 - ✅ Datos de demostración: 20 clientes, 5 trabajadores, 6 categorías, 10 proveedores, 18 productos validados con Icecat, 10 reseñas, 5 pedidos y 3 reposiciones; seed `dev` idempotente y opt-in.
 - ✅ Docker/Compose: `Dockerfile` multi-stage, `.dockerignore`, MySQL 8, MongoDB 7, healthchecks, volúmenes, app en `prod` y seed one-shot en `dev`.
 
