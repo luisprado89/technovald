@@ -375,3 +375,26 @@ body.sin-scroll { overflow: hidden; }
 
 /* Dentro de un modal el aviso no arrastra los márgenes de la tarjeta */
 .modal .aviso { margin: 0 0 16px; }
+
+/* ============ activación de cuenta ============ */
+
+.campo-codigo {
+    letter-spacing: .35em;
+    font-weight: 700;
+    text-align: center;
+}
+
+#panel-activar .bloque-acciones {
+    margin-top: 14px;
+}
+
+#panel-activar .bloque-acciones .btn {
+    width: auto;
+}
+
+@media (max-width: 540px) {
+    .tabs .tab {
+        padding: 12px 6px;
+        font-size: 13px;
+    }
+}

@@ -10,8 +10,11 @@ import {
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => document.querySelectorAll(selector);
 
+const PENDING_KEY = 'tn.pendingActivation';
 const aviso = $('#aviso');
-let usuarioPendiente = null;
+
+let pendingActivation = null;
+let cooldownTimer = null;
 
 function mostrarAviso(mensaje, tipo = 'error') {
     aviso.textContent = mensaje;
@@ -30,10 +33,10 @@ function mensajeDe(error) {
     return 'Ha ocurrido un error inesperado.';
 }
 
-// Los paneles se identifican con data-panel; las pestañas usan el mismo valor.
-// "recuperar" no tiene pestaña propia: mantiene activa la de login.
+// Los paneles de recuperación y reseteo no tienen pestaña propia:
+// mantienen activa la pestaña de login.
 function mostrarPanel(nombre) {
-    const pestañaActiva = nombre === 'recuperar' ? 'login' : nombre;
+    const pestañaActiva = (nombre === 'recuperar' || nombre === 'reset') ? 'login' : nombre;
 
     $$('.tab').forEach((tab) => {
         const activo = tab.dataset.panel === pestañaActiva;
@@ -44,6 +47,7 @@ function mostrarPanel(nombre) {
         panel.classList.toggle('is-active', panel.dataset.panel === nombre);
     });
     ocultarAviso();
+
     const primerCampo = document.querySelector('.panel.is-active input:not([disabled])');
     if (primerCampo) primerCampo.focus();
 }
@@ -58,12 +62,78 @@ function pintarSesion() {
     $('#btn-panel').href = HOME_POR_ROL[sesion.rol] ?? 'index.html';
 }
 
+/* ---------- estado pendiente de activación ---------- */
+
+function leerPendiente() {
+    try {
+        const raw = sessionStorage.getItem(PENDING_KEY);
+        if (!raw) return null;
+        const datos = JSON.parse(raw);
+        if (!datos || !datos.username || !datos.email) return null;
+        return datos;
+    } catch {
+        return null;
+    }
+}
+
+function guardarPendiente(username, email) {
+    pendingActivation = {
+        username: String(username || '').trim(),
+        email: String(email || '').trim().toLowerCase(),
+    };
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify(pendingActivation));
+    pintarPendiente();
+}
+
+function limpiarPendiente() {
+    pendingActivation = null;
+    sessionStorage.removeItem(PENDING_KEY);
+}
+
+function pintarPendiente() {
+    if (!pendingActivation) return;
+    $('#act-username').value = pendingActivation.username;
+    $('#act-email').value = pendingActivation.email;
+}
+
+/* ---------- cooldown del reenvío ---------- */
+
+function iniciarCooldown(segundos = 60) {
+    clearInterval(cooldownTimer);
+    const boton = $('#btn-reenviar');
+    let restante = segundos;
+
+    const actualizar = () => {
+        if (restante > 0) {
+            boton.disabled = true;
+            boton.textContent = `Reenviar en ${restante} s`;
+            restante -= 1;
+        } else {
+            clearInterval(cooldownTimer);
+            boton.disabled = false;
+            boton.textContent = 'Reenviar código';
+        }
+    };
+
+    actualizar();
+    cooldownTimer = setInterval(actualizar, 1000);
+}
+
+/* ---------- navegación ---------- */
+
 $$('.tab').forEach((tab) => {
     tab.addEventListener('click', () => mostrarPanel(tab.dataset.panel));
 });
 
 $('#btn-olvido').addEventListener('click', () => mostrarPanel('recuperar'));
 $('#btn-volver-login').addEventListener('click', () => mostrarPanel('login'));
+$('#btn-reset-login').addEventListener('click', () => mostrarPanel('login'));
+
+$('#btn-tengo-codigo').addEventListener('click', () => {
+    const username = $('#act-username').value.trim() || $('#login-username').value.trim();
+    if (username) $('#reset-username').value = username;
+    mostrarPanel('reset');
+});
 
 $('#btn-salir').addEventListener('click', () => {
     clearSession();
@@ -75,6 +145,8 @@ $('#btn-salir').addEventListener('click', () => {
 $('#reg-dni').addEventListener('input', (event) => {
     event.target.value = event.target.value.toUpperCase();
 });
+
+/* ---------- login ---------- */
 
 $('#form-login').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -95,11 +167,18 @@ $('#form-login').addEventListener('submit', async (event) => {
         mostrarAviso(`Bienvenido, ${sesion.username}. Abriendo tu panel…`, 'ok');
         window.location.href = HOME_POR_ROL[sesion.rol] ?? 'index.html';
     } catch (error) {
-        mostrarAviso(mensajeDe(error));
+        const mensaje = mensajeDe(error);
+        mostrarAviso(
+            error instanceof ApiError && error.status === 401
+                ? `${mensaje} Si la cuenta aún no está activada, usa la pestaña “Activar cuenta”.`
+                : mensaje
+        );
         boton.disabled = false;
         boton.textContent = textoOriginal;
     }
 });
+
+/* ---------- registro ---------- */
 
 $('#form-registro').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -115,13 +194,25 @@ $('#form-registro').addEventListener('submit', async (event) => {
     try {
         const datos = Object.fromEntries(new FormData(formulario));
         datos.dni = datos.dni.trim().toUpperCase();
+        datos.email = datos.email.trim().toLowerCase();
 
         const creado = await api.registrarCliente(datos);
-        usuarioPendiente = creado.username;
+        const username = creado.username;
+        const email = datos.email;
 
-        $('#exito-username').textContent = creado.username;
-        mostrarPanel('exito');
+        guardarPendiente(username, email);
+        $('#act-username').value = username;
+        $('#act-email').value = email;
+        $('#reset-username').value = username;
+
+        mostrarPanel('activar');
+        mostrarAviso(
+            `Cuenta creada. Te hemos enviado un código de activación a ${email}. ` +
+            'Revisa tu correo y escríbelo aquí para activar la cuenta.',
+            'ok'
+        );
         formulario.reset();
+        $('#act-code').focus();
     } catch (error) {
         mostrarAviso(mensajeDe(error));
     } finally {
@@ -130,12 +221,20 @@ $('#form-registro').addEventListener('submit', async (event) => {
     }
 });
 
+/* ---------- activación ---------- */
+
 $('#form-activar').addEventListener('submit', async (event) => {
     event.preventDefault();
     const formulario = event.currentTarget;
     if (!formulario.reportValidity()) return;
-    if (!usuarioPendiente) {
-        mostrarAviso('Primero crea una cuenta para activarla.', 'error');
+
+    const datos = new FormData(formulario);
+    const username = datos.get('username').trim();
+    const code = datos.get('code').trim();
+    const newPassword = datos.get('newPassword');
+
+    if (!username) {
+        mostrarAviso('Indica el usuario de la cuenta.', 'error');
         return;
     }
 
@@ -146,12 +245,8 @@ $('#form-activar').addEventListener('submit', async (event) => {
     ocultarAviso();
 
     try {
-        const datos = new FormData(formulario);
-        const sesion = await api.activarCuenta({
-            username: usuarioPendiente,
-            code: datos.get('code').trim(),
-            newPassword: datos.get('newPassword'),
-        });
+        const sesion = await api.activarCuenta({ username, code, newPassword });
+        limpiarPendiente();
         saveSession(sesion);
         pintarSesion();
         mostrarAviso('Cuenta activada. Abriendo tu panel…', 'ok');
@@ -162,6 +257,54 @@ $('#form-activar').addEventListener('submit', async (event) => {
         boton.textContent = textoOriginal;
     }
 });
+
+$('#btn-reenviar').addEventListener('click', async () => {
+    const emailInput = $('#act-email');
+    const email = (emailInput.value || pendingActivation?.email || '').trim().toLowerCase();
+
+    if (!email || !emailInput.checkValidity()) {
+        emailInput.reportValidity();
+        mostrarAviso('Indica un email válido para reenviar el código.', 'error');
+        return;
+    }
+
+    const boton = $('#btn-reenviar');
+    const textoOriginal = boton.textContent;
+    boton.disabled = true;
+    boton.textContent = 'Enviando…';
+    ocultarAviso();
+
+    try {
+        await api.forgotPassword(email);
+        mostrarAviso(
+            'Si la cuenta está pendiente, se ha generado un nuevo código. ' +
+            'Revisa el correo o la consola de desarrollo. El código anterior deja de ser válido.',
+            'ok'
+        );
+        iniciarCooldown(60);
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 429) {
+            mostrarAviso(
+                'Demasiadas solicitudes. Espera un minuto antes de volver a pedir el código.',
+                'error'
+            );
+            iniciarCooldown(60);
+        } else {
+            mostrarAviso(mensajeDe(error));
+            boton.disabled = false;
+            boton.textContent = textoOriginal;
+        }
+    }
+});
+
+$('#btn-ir-login').addEventListener('click', () => {
+    const username = $('#act-username').value.trim();
+    if (username) $('#login-username').value = username;
+    mostrarPanel('login');
+    $('#login-password').focus();
+});
+
+/* ---------- recuperación y reseteo ---------- */
 
 $('#form-recuperar').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -177,8 +320,16 @@ $('#form-recuperar').addEventListener('submit', async (event) => {
     try {
         const datos = new FormData(formulario);
         await api.forgotPassword(datos.get('email').trim().toLowerCase());
-        mostrarAviso('Si el email está registrado, recibirás un código para restablecer la contraseña.', 'ok');
-        formulario.reset();
+        const username = $('#login-username').value.trim() || $('#act-username').value.trim();
+        if (username) $('#reset-username').value = username;
+        mostrarPanel('reset');
+        mostrarAviso(
+            'Si el email está registrado, recibirás un código. ' +
+            'Introduce el usuario, el código y la nueva contraseña. ' +
+            'Si la cuenta aún no está activada, usa la pestaña “Activar cuenta”.',
+            'ok'
+        );
+        $('#reset-username').focus();
     } catch (error) {
         mostrarAviso(mensajeDe(error));
     } finally {
@@ -187,13 +338,40 @@ $('#form-recuperar').addEventListener('submit', async (event) => {
     }
 });
 
-$('#btn-ir-login').addEventListener('click', () => {
-    mostrarPanel('login');
-    if (!usuarioPendiente) return;
-    $('#login-username').value = usuarioPendiente;
-    $('#login-password').focus();
+$('#form-reset').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const formulario = event.currentTarget;
+    if (!formulario.reportValidity()) return;
+
+    const boton = formulario.querySelector('button[type="submit"]');
+    const textoOriginal = boton.textContent;
+    boton.disabled = true;
+    boton.textContent = 'Restableciendo…';
+    ocultarAviso();
+
+    try {
+        const datos = new FormData(formulario);
+        const username = datos.get('username').trim();
+        await api.resetPassword({
+            username,
+            code: datos.get('code').trim(),
+            newPassword: datos.get('newPassword'),
+        });
+        $('#login-username').value = username;
+        mostrarPanel('login');
+        mostrarAviso('Contraseña restablecida. Entra con la nueva contraseña.', 'ok');
+        $('#login-password').focus();
+    } catch (error) {
+        mostrarAviso(mensajeDe(error));
+        boton.disabled = false;
+        boton.textContent = textoOriginal;
+    }
 });
 
+/* ---------- inicialización ---------- */
+
+pendingActivation = leerPendiente();
+pintarPendiente();
 pintarSesion();
 
 const motivo = new URLSearchParams(window.location.search).get('sesion');

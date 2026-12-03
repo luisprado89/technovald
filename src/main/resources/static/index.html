@@ -17,7 +17,7 @@
 </header>
 
 <main class="auth">
-    <section class="card" aria-label="Acceso y registro">
+    <section class="card" aria-label="Acceso, registro y activación">
 
         <div class="sesion" id="banner-sesion" hidden>
             <span>Sesión iniciada como <strong data-usuario></strong> · <span data-rol></span></span>
@@ -27,11 +27,13 @@
             </div>
         </div>
 
-        <div class="tabs" role="tablist" aria-label="Acceso o registro">
+        <div class="tabs" role="tablist" aria-label="Acceso, registro y activación">
             <button class="tab is-active" data-panel="login" role="tab" aria-selected="true"
                     aria-controls="form-login">Entrar</button>
             <button class="tab" data-panel="registro" role="tab" aria-selected="false"
                     aria-controls="form-registro">Crear cuenta</button>
+            <button class="tab" data-panel="activar" role="tab" aria-selected="false"
+                    aria-controls="panel-activar">Activar cuenta</button>
         </div>
 
         <div id="aviso" class="aviso" role="alert" hidden></div>
@@ -54,6 +56,7 @@
             <p class="hint centro">
                 <button type="button" class="enlace" id="btn-olvido">¿Olvidaste tu contraseña?</button>
             </p>
+            <p class="hint centro">¿Tienes un código de activación? Usa la pestaña <strong>Activar cuenta</strong>.</p>
         </form>
 
         <form id="form-registro" class="panel" data-panel="registro" novalidate>
@@ -104,21 +107,63 @@
             </div>
             <button class="btn" type="submit">Enviar código</button>
             <p class="hint centro">
+                <button type="button" class="enlace" id="btn-tengo-codigo">Ya tengo el código</button>
+            </p>
+            <p class="hint centro">
                 <button type="button" class="enlace" id="btn-volver-login">Volver al login</button>
             </p>
         </form>
 
-        <section id="panel-exito" class="panel" data-panel="exito">
-            <h2>Cuenta creada</h2>
-            <p class="lead">Revisa tu correo para activar tu cuenta. Te hemos enviado un código de 6 dígitos.</p>
-            <p class="hint">Usuario: <code id="exito-username"></code></p>
+        <form id="form-reset" class="panel" data-panel="reset" novalidate>
+            <h2>Restablecer contraseña</h2>
+            <p class="lead">Introduce el usuario, el código recibido y la nueva contraseña.</p>
+            <div class="grid">
+                <div class="field full">
+                    <label for="reset-username">Usuario</label>
+                    <input id="reset-username" name="username" autocomplete="username" required>
+                    <span class="hint">El usuario aparece en el correo de recuperación.</span>
+                </div>
+                <div class="field full">
+                    <label for="reset-code">Código de 6 dígitos</label>
+                    <input id="reset-code" name="code" class="campo-codigo" inputmode="numeric"
+                           pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+                </div>
+                <div class="field full">
+                    <label for="reset-password">Nueva contraseña</label>
+                    <input id="reset-password" name="newPassword" type="password"
+                           autocomplete="new-password" minlength="10" required>
+                    <span class="hint">Mínimo 10 caracteres, con tres de: mayúscula, minúscula, número y símbolo.</span>
+                </div>
+            </div>
+            <button class="btn" type="submit">Restablecer contraseña</button>
+            <p class="hint centro">
+                <button type="button" class="enlace" id="btn-reset-login">Volver al login</button>
+            </p>
+        </form>
+
+        <section id="panel-activar" class="panel" data-panel="activar"
+                 aria-labelledby="activar-titulo">
+            <h2 id="activar-titulo">Activar cuenta</h2>
+            <p class="lead">
+                Introduce el código de 6 dígitos que has recibido por email y define tu contraseña.
+            </p>
 
             <form id="form-activar" novalidate>
                 <div class="grid">
                     <div class="field full">
+                        <label for="act-username">Usuario</label>
+                        <input id="act-username" name="username" autocomplete="username" required>
+                    </div>
+                    <div class="field full">
+                        <label for="act-email">Email de la cuenta</label>
+                        <input id="act-email" name="email" type="email" autocomplete="email"
+                               maxlength="100" required>
+                        <span class="hint">Se usa para reenviar el código si no lo has recibido.</span>
+                    </div>
+                    <div class="field full">
                         <label for="act-code">Código de 6 dígitos</label>
-                        <input id="act-code" name="code" inputmode="numeric" pattern="[0-9]{6}"
-                               maxlength="6" autocomplete="one-time-code" required>
+                        <input id="act-code" name="code" class="campo-codigo" inputmode="numeric"
+                               pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
                     </div>
                     <div class="field full">
                         <label for="act-password">Nueva contraseña</label>
@@ -130,8 +175,16 @@
                 <button class="btn" type="submit">Activar cuenta</button>
             </form>
 
+            <div class="acciones bloque-acciones">
+                <button type="button" class="btn btn--ghost btn--sm" id="btn-reenviar">
+                    Reenviar código
+                </button>
+            </div>
+
             <p class="hint centro">
-                <button type="button" class="enlace" id="btn-ir-login">Ya la he activado: ir al login</button>
+                <button type="button" class="enlace" id="btn-ir-login">
+                    Ya la he activado: ir al login
+                </button>
             </p>
         </section>
 
