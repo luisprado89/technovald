@@ -35,9 +35,10 @@ import java.util.List;
  * 401; con credenciales pero sin el rol exigido, 403.</p>
  *
  * <p>Las rutas de administración exigen roles específicos: los empleados son
- * exclusivos de {@code ADMIN}, mientras que clientes, categorías, proveedores e
- * inventario están abiertos a {@code ADMIN} y {@code TRABAJADOR}. El catálogo
- * público es accesible sin token.</p>
+ * exclusivos de {@code ADMIN}; la lectura de clientes, categorías, proveedores
+ * e inventario está abierta a {@code ADMIN} y {@code TRABAJADOR}, pero su
+ * escritura (crear, editar, dar de baja) es exclusiva de {@code ADMIN} salvo el
+ * ajuste de stock del inventario. El catálogo público es accesible sin token.</p>
  */
 @Configuration
 @EnableWebSecurity
@@ -134,8 +135,10 @@ public class SecurityConfig {
                         // Baja propia del cliente autenticado
                         .requestMatchers(HttpMethod.DELETE, "/api/clientes/me").hasRole("CLIENTE")
 
-                        // Gestión de clientes: ADMIN y TRABAJADOR
-                        .requestMatchers("/api/admin/clientes/**").hasAnyRole("ADMIN", "TRABAJADOR")
+                        // Clientes: lectura para el staff, escritura (editar/baja/reactivar) solo ADMIN
+                        .requestMatchers(HttpMethod.GET, "/api/admin/clientes/**")
+                        .hasAnyRole("ADMIN", "TRABAJADOR")
+                        .requestMatchers("/api/admin/clientes/**").hasRole("ADMIN")
 
                         // Categorías: lectura para el staff, escritura solo ADMIN
                         .requestMatchers(HttpMethod.GET, "/api/admin/categorias/**")
