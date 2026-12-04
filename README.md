@@ -745,11 +745,11 @@ Además, en el compose actual:
 ./mvnw test
 ```
 
-El proyecto cuenta con **175 pruebas** (`@Test`):
+El proyecto cuenta con **172 pruebas** (`@Test`):
 
 | Grupo | Pruebas | Necesita |
 |---|---:|---|
-| Unitarias y de controlador | 141 | Nada: Mockito, sin infraestructura |
+| Unitarias y de controlador | 138 | Nada: Mockito, sin infraestructura |
 | Integración con Testcontainers | 11 | Docker |
 | Contexto y rutas (`TechNovaLdApplicationTests`, `SecurityRoutesTest`) | 23 | MySQL y MongoDB reales |
 
@@ -1152,7 +1152,7 @@ Los endpoints públicos también muestran el candado porque el requisito de segu
 - **`cliente.html`**: perfil del cliente y cambio de contraseña.
 - **`admin.html`**: alta, edición, baja y reactivación de empleados (solo `ADMIN`).
 
-El frontend no incluye catálogo, pedidos, inventario, categorías, proveedores, reseñas, reposición ni estadísticas: esas operaciones se prueban con Swagger UI o Postman. No tiene pruebas automatizadas propias; los 175 tests son del backend.
+El frontend no incluye catálogo, pedidos, inventario, categorías, proveedores, reseñas, reposición ni estadísticas: esas operaciones se prueban con Swagger UI o Postman. No tiene pruebas automatizadas propias; los 172 tests son del backend.
 
 ---
 
@@ -1625,7 +1625,7 @@ Si el login falla cinco veces, `LoginAttemptService` bloquea la cuenta 15 minuto
 - ✅ Errores traducidos: conflictos de unicidad de MySQL y claves duplicadas de MongoDB a `409`; `423` con `Retry-After` para cuentas bloqueadas; `429` con `Retry-After` al superar el límite por IP.
 - ✅ Protección por defecto de `/api/admin/**` para cualquier controlador nuevo.
 - ✅ Flyway para MySQL, índices y colección de MongoDB, borrado lógico.
-- ✅ 175 pruebas automatizadas: 141 unitarias y de controlador, 11 de integración con Testcontainers y 23 de contexto y rutas.
+- ✅ 172 pruebas automatizadas: 138 unitarias y de controlador, 11 de integración con Testcontainers y 23 de contexto y rutas.
 - ✅ Datos de demostración: 20 clientes, 5 trabajadores, 6 categorías, 10 proveedores, 18 productos validados con Icecat, 10 reseñas, 5 pedidos y 3 reposiciones; seed `dev` idempotente y opt-in.
 - ✅ Docker/Compose: `Dockerfile` multi-stage, `.dockerignore`, MySQL 8, MongoDB 7, healthchecks, volúmenes, app en `prod` y seed one-shot en `dev`.
 

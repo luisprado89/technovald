@@ -176,10 +176,10 @@ class SecurityRoutesTest {
     }
 
     @Test
-    void trabajadorPuedeAccederAlBorradoDeClientes() throws Exception {
+    void trabajadorNoPuedeDarDeBajaClientes() throws Exception {
         mockMvc.perform(delete("/api/admin/clientes/999999")
                         .with(user("trabajador").roles("TRABAJADOR")))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden());
     }
 
     @Test
