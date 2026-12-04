@@ -19,11 +19,15 @@
 5. [Estructura de carpetas](#-estructura-de-carpetas)
 6. [Puesta en marcha en local](#-puesta-en-marcha-en-local)
 7. [Cómo ejecutar los tests](#-cómo-ejecutar-los-tests)
-8. [Administrador inicial y secretos](#-administrador-inicial-y-secretos)
-9. [Endpoints de la API](#-endpoints-de-la-api)
-10. [Diagramas](#-diagramas)
-11. [Documentación](#-documentación)
-12. [Inventario de Funcionalidades (Para uso interno)](#-inventario-de-funcionalidades-para-uso-interno)
+8. [Docker y Compose](#-docker-y-compose)
+9. [Despliegue de validación en Google Cloud](#-despliegue-de-validación-en-google-cloud)
+10. [Administrador inicial y secretos](#-administrador-inicial-y-secretos)
+11. [Endpoints de la API](#-endpoints-de-la-api)
+12. [Seguridad](#-seguridad)
+13. [Frontend de demostración](#️-frontend-de-demostración)
+14. [Diagramas](#-diagramas)
+15. [Documentación](#-documentación)
+16. [Inventario de Funcionalidades (Para uso interno)](#-inventario-de-funcionalidades-para-uso-interno)
 
 ---
 
@@ -61,7 +65,7 @@ El control de acceso es **RBAC con JWT stateless** sobre tres roles: `ADMIN`, `T
 - **Escrituras atómicas en el catálogo**: los comentarios se añaden con `$push` y se responden con un `$set` posicional, y las fichas se guardan con un `upsert` que no reescribe el array de reseñas. Dos peticiones simultáneas sobre el mismo producto no se pisan.
 - **Tope de reseñas por producto**: 50 por defecto (`app.catalogo.max-comentarios`), para que el documento de MongoDB no crezca hasta su límite de 16 MB.
 - **Errores de MongoDB traducidos**: una clave duplicada (E11000) responde `409`; el resto, `500` con un mensaje genérico.
-- **Protección por defecto de la administración**: cualquier ruta bajo `/api/admin/**` exige `ADMIN` o `TRABAJADOR`, aunque no tenga una regla específica.
+- **Protección por defecto de la administración**: cualquier ruta bajo `/api/admin/**` sin regla específica exige `ADMIN` o `TRABAJADOR`. Las reglas específicas reservan a `ADMIN` la gestión de empleados y la escritura de clientes, categorías, proveedores, inventario y catálogo; el `TRABAJADOR` solo lee y ajusta stock.
 - **Validación con cotas superiores**: reseñas de 2000 caracteres, respuestas de 5000 y cantidades de stock acotadas para evitar desbordamientos.
 - **Correos de activación y reseteo** con el código: simulación en consola en `dev` y Gmail SMTP en `prod`; el envío se hace después del commit.
 - **Documentación OpenAPI/Swagger** navegable y **migraciones Flyway** versionadas.
@@ -82,11 +86,11 @@ Versiones tomadas de `pom.xml`.
 | Spring Data JPA / Hibernate | gestionada por Boot | Persistencia relacional (MySQL) |
 | Spring Data MongoDB | gestionada por Boot | Persistencia documental (catálogo) |
 | Spring Validation | gestionada por Boot | Validación de DTOs (`jakarta.validation`) |
-| Spring Mail | gestionada por Boot | Envío del email de reseteo de contraseña |
+| Spring Mail | gestionada por Boot | Correos de activación, reseteo y baja de cuenta |
 | Spring Boot Actuator | gestionada por Boot | Monitorización y salud |
 | MySQL | **8.0** | Base de datos operativa y transaccional |
 | `mysql-connector-j` | gestionada por Boot | Driver JDBC |
-| MongoDB | **6+** | Base de datos del catálogo |
+| MongoDB | **7** (`mongo:7.0` en Docker Compose) | Base de datos del catálogo; los tests de integración usan la imagen `mongo:latest` |
 | Flyway | starter de Boot + `flyway-mysql` | Migraciones versionadas del esquema |
 | JJWT | **0.12.6** (`jjwt-api`, `jjwt-impl`, `jjwt-jackson`) | Generación y validación de JWT |
 | springdoc-openapi | **3.1.0** | Swagger UI y especificación OpenAPI |
@@ -110,7 +114,7 @@ Arquitectura en capas estricta. Cada capa solo conoce a la de debajo:
 
 ```mermaid
 graph TD
-    Client["Cliente HTTP / Swagger / Postman"]
+    Client["Frontend estático / Swagger / Postman / cliente HTTP"]
 
     subgraph Security["Capa transversal de seguridad"]
         Filter["RateLimitFilter + JwtAuthenticationFilter"]
@@ -211,7 +215,7 @@ TechNovaLD/
 │   │       │   ├── V1__init_schema.sql         # 10 tablas (columnas, PK, unique, FK)
 │   │       │   ├── V2__add_proveedor_cif.sql   # CIF único y nullable en proveedor
 │   │       │   └── V3__auth_codes_and_login_protection.sql # Códigos, intentos y bloqueo
-│   │       └── static/                         # Frontend de demostración (HTML, CSS y JS)
+│   │       └── static/                         # Frontend de autenticación: 3 HTML, 1 CSS y 5 JS
 │   └── test/
 │       └── java/com/technovald/
 │           ├── controller/
@@ -258,7 +262,7 @@ TechNovaLD/
 └── README.md
 ```
 
-El árbol muestra el backend, sus recursos de configuración y los ficheros de despliegue. `src/main/resources/static` incluye un frontend estático de demostración (tres páginas HTML, CSS y JS) que consume la API; no se documentan sus detalles. El fichero `.env` no se versiona.
+El árbol muestra el backend, sus recursos de configuración y los ficheros de despliegue. `src/main/resources/static` incluye el frontend estático de autenticación (9 ficheros versionados) que consume la API; se describe en [Frontend de demostración](#️-frontend-de-demostración). El fichero `.env` no se versiona.
 
 **Cómputo de ficheros:** 13 controladores + 14 interfaces de servicio + 1 notificador + 15 implementaciones + 12 mappers + 11 entidades + 5 documentos + 4 enums + 50 DTOs + 11 repositorios JPA + 1 repositorio MongoDB + 1 proyección + 1 helper de escritura MongoDB + 6 excepciones + 1 manejador global + 8 clases de seguridad + 2 validadores + 2 seeders + 3 clases de configuración + 1 cliente + 1 entrada = **163 ficheros Java de producción** (188 contando los 25 ficheros de test).
 
@@ -350,7 +354,7 @@ $rng.GetBytes($bytes)
 
 ### 3. Crear la base de datos
 
-La URL JDBC incluye `createDatabaseIfNotExist=true`, así que **MySQL crea el esquema vacío por sí solo**. No hace falta ejecutar ningún SQL a mano: al arrancar, **Flyway** aplica las migraciones `V1` (tablas) y `V2` (CIF de proveedor) y las registra en `flyway_schema_history`.
+La URL JDBC incluye `createDatabaseIfNotExist=true`, así que **MySQL crea el esquema vacío por sí solo**. No hace falta ejecutar ningún SQL a mano: al arrancar, **Flyway** aplica las migraciones `V1` (tablas), `V2` (CIF de proveedor) y `V3` (códigos de un solo uso y bloqueo de login) y las registra en `flyway_schema_history`.
 
 > ⚠️ **La base de datos debe estar vacía en el primer arranque con Flyway.** Si el esquema lo creó antes Hibernate con `ddl-auto=update`, esas tablas no están en `flyway_schema_history` y Flyway abortará con `Found non-empty schema but no schema history table`. En ese caso, borra el esquema y vuelve a arrancar:
 >
@@ -372,7 +376,7 @@ MongoDB no necesita creación manual: la base de `MONGO_URI` se crea en el prime
 
 En el arranque verás, en este orden:
 
-1. Flyway aplicando `V1` y `V2` (solo la primera vez).
+1. Flyway aplicando `V1`, `V2` y `V3` (solo la primera vez).
 2. El administrador inicial, si la tabla `usuario` está vacía.
 3. El mensaje `Started TechNovaLdApplication`.
 
@@ -761,6 +765,20 @@ Las 11 de integración levantan MySQL 8 y MongoDB efímeros con Testcontainers y
 
 ---
 
+## ☁️ Despliegue de validación en Google Cloud
+
+La demostración se ha desplegado en una VM gratuita de **Google Cloud Compute Engine** (capa *Always Free*): instancia **e2-micro** (2 vCPU compartidas, 1/8 de núcleo físico, y 1 GB de RAM) en `us-central1`, con Ubuntu 22.04, Docker Engine y Docker Compose. Es un entorno de **validación**, no de producción.
+
+- El repositorio se clona en `~/technovald` y el `.env` con los secretos se crea en la VM; la app se publica en el puerto `8080` del host (`APP_PORT=8080`).
+- La carga de datos de demostración se hace con `docker compose --profile seed run --rm seed`.
+- Para que los tres servicios quepan en 1 GB se aplicaron ajustes **en la instancia**, no en el `docker-compose.yml` versionado: 2 GB de *swap*, límites de memoria por servicio, buffers reducidos de MySQL y MongoDB, *heap* acotado de la JVM y *healthcheck* de MongoDB por puerto TCP en lugar de `mongosh`.
+- `docker.service` y `docker.socket` están deshabilitados para que Docker no arranque solo al iniciar la VM; se arranca a mano con `sudo systemctl start docker` y `sudo docker compose up -d`.
+- La app se publica **sin proxy inverso ni TLS**: credenciales y JWT viajan sin cifrar, lo que solo es aceptable para la demostración. En el cortafuegos de Google Cloud solo se abre el puerto de la API, no los de MySQL ni MongoDB.
+
+Para producción se mantiene la referencia de un VPS con proxy inverso, TLS y copias de seguridad.
+
+---
+
 ## 🔑 Administrador inicial y secretos
 
 **Este repositorio NO debe contener contraseñas reales. Nunca.**
@@ -869,11 +887,11 @@ Base: `/api/admin/clientes`
 |---|---|---|---|---|---|
 | `GET` | `/api/admin/clientes` | ADMIN / TRABAJADOR | Query: `page`, `size` | `PaginaResponse<ClienteAdminResponse>` | Directorio paginado; 10 por defecto. |
 | `GET` | `/api/admin/clientes/{id}` | ADMIN / TRABAJADOR | Path: `id` | `ClienteAdminResponse` | Detalle de un cliente. |
-| `PUT` | `/api/admin/clientes/{id}` | ADMIN / TRABAJADOR | Path: `id`; Body: `ClienteUpdateRequest` | `ClienteAdminResponse` | Actualiza los datos de contacto. |
-| `DELETE` | `/api/admin/clientes/{id}` | ADMIN / TRABAJADOR | Path: `id` | `Void` (`204`) | Baja lógica. |
-| `PATCH` | `/api/admin/clientes/{id}/reactivar` | ADMIN / TRABAJADOR | Path: `id` | `Void` (`204`) | Reactiva el cliente. |
+| `PUT` | `/api/admin/clientes/{id}` | ADMIN | Path: `id`; Body: `ClienteUpdateRequest` | `ClienteAdminResponse` | Actualiza los datos de contacto. |
+| `DELETE` | `/api/admin/clientes/{id}` | ADMIN | Path: `id` | `Void` (`204`) | Baja lógica. |
+| `PATCH` | `/api/admin/clientes/{id}/reactivar` | ADMIN | Path: `id` | `Void` (`204`) | Reactiva el cliente. |
 
-La edición solo cambia email, teléfono y dirección; nombre, apellidos y DNI son inmutables.
+La edición solo cambia email, teléfono y dirección; nombre, apellidos y DNI son inmutables. El `TRABAJADOR` solo puede consultar clientes (`GET`); modificarlos, darlos de baja y reactivarlos es exclusivo de `ADMIN`.
 
 ### AdminEmpleadoController
 
@@ -894,8 +912,8 @@ Base: `/api/admin/empleados`
 | Operación | Endpoint | Rol | Filas que cambian |
 |---|---|---|---|
 | Baja propia | `DELETE /api/clientes/me` | CLIENTE | `cliente`, `persona`, `usuario` → `activo = false` |
-| Baja de cliente | `DELETE /api/admin/clientes/{id}` | ADMIN / TRABAJADOR | `cliente`, `persona`, `usuario` → `activo = false` |
-| Reactivación de cliente | `PATCH /api/admin/clientes/{id}/reactivar` | ADMIN / TRABAJADOR | `cliente`, `persona`, `usuario` → `activo = true` |
+| Baja de cliente | `DELETE /api/admin/clientes/{id}` | ADMIN | `cliente`, `persona`, `usuario` → `activo = false` |
+| Reactivación de cliente | `PATCH /api/admin/clientes/{id}/reactivar` | ADMIN | `cliente`, `persona`, `usuario` → `activo = true` |
 | Baja de empleado | `DELETE /api/admin/empleados/{id}` | ADMIN | `empleado`, `persona`, `usuario` → `activo = false` |
 | Reactivación de empleado | `PATCH /api/admin/empleados/{id}/reactivar` | ADMIN | `empleado`, `persona`, `usuario` → `activo = true` |
 
@@ -943,6 +961,8 @@ Base: `/api/admin/inventario`
 | `PATCH` | `/api/admin/inventario/{id}/reactivar` | ADMIN | Path: `id` | `Void` (`204`) | Reactiva el producto. |
 
 El ajuste de stock acepta cantidades entre `-1.000.000` y `1.000.000`; si el stock resultante sería negativo, responde `400`.
+
+> **Limitación conocida:** a diferencia del pedido y de la recepción de reposición, el ajuste manual (`InventarioServiceImpl.ajustarStockProducto`) lee, suma y guarda el stock en pasos separados; dos ajustes simultáneos del mismo producto pueden pisarse.
 
 ### CatalogoController
 
@@ -1114,7 +1134,7 @@ Los endpoints públicos también muestran el candado porque el requisito de segu
 |---|---|
 | Autenticación | JWT firmado con la clave de `JWT_SECRET`; JJWT deduce el algoritmo de su longitud (HS256/HS384/HS512). |
 | Revocación | `usuario.token_version` invalida todos los JWT al cambiar o resetear la contraseña, al activar la cuenta, cuando un ADMIN emite un reseteo para un empleado y en cualquier baja de cliente o empleado. El rol se relee de la base en cada petición. |
-| Autorización | RBAC por URL en `SecurityConfig`; `/api/admin/**` exige `ADMIN` o `TRABAJADOR` y la gestión de empleados, `ADMIN`. |
+| Autorización | RBAC por URL en `SecurityConfig`. Lectura de clientes, categorías, proveedores e inventario: `ADMIN` o `TRABAJADOR`. Escritura de clientes, categorías, proveedores, inventario y catálogo, gestión de empleados y estadísticas: solo `ADMIN`. Ajuste de stock, pedidos de staff, reseñas pendientes y reposición: `ADMIN` o `TRABAJADOR`. Cualquier otra ruta de `/api/admin/**`: `ADMIN` o `TRABAJADOR`. |
 | Contraseñas | BCrypt; `@StrongPassword` exige 10 caracteres, 3 de 4 clases, máximo 72 bytes y rechaza una lista de comunes. |
 | Códigos | 6 dígitos, hash BCrypt, 10 minutos, un solo uso y 5 intentos; emitir uno nuevo invalida el anterior. |
 | Bloqueo | Cinco fallos de login bloquean 15 minutos (`423` + `Retry-After`); el reseteo limpia el bloqueo. |
@@ -1122,6 +1142,19 @@ Los endpoints públicos también muestran el candado porque el requisito de segu
 | Correos | El código no se devuelve por la API; en `dev` se imprime en consola y en `prod` solo viaja por correo, después del commit. |
 | Registro | La cuenta nace inactiva y con una contraseña aleatoria que no se comunica; solo la activación la habilita. |
 | Errores | Cuerpo uniforme para `400`, `404`, `409`, `423`, `429`, `500` y `503` (Icecat); los `401`/`403` de la cadena pueden llegar sin cuerpo. Un parámetro de ruta o de consulta con tipo no válido (por ejemplo `nuevoEstado=FOO` o `/{id}` no numérico) no tiene manejador propio y hoy responde `500`. |
+
+## 🖥️ Frontend de demostración
+
+`src/main/resources/static` contiene un frontend estático de autenticación que consume la API. Son **9 ficheros versionados**: `index.html`, `cliente.html`, `admin.html`, `css/style.css`, `js/api.js`, `js/auth.js`, `js/cambiar-password.js`, `js/cliente.js` y `js/admin.js`.
+
+- **`index.html`**: pestañas **Entrar**, **Crear cuenta** y **Activar cuenta**, más recuperación y reseteo de contraseña. Tras el registro se muestra el aviso de código enviado y se abre la activación con el usuario y el email precargados; ese estado pendiente se guarda en `sessionStorage` (nunca el código ni la contraseña). El reenvío usa `forgot-password` con una espera de 60 segundos y trata el `429`.
+- **Redirección por rol** (`HOME_POR_ROL` en `api.js`): `CLIENTE` → `cliente.html`; `ADMIN` → `admin.html`; `TRABAJADOR` → `admin.html`, donde `admin.js` muestra que su rol no puede gestionar empleados.
+- **`cliente.html`**: perfil del cliente y cambio de contraseña.
+- **`admin.html`**: alta, edición, baja y reactivación de empleados (solo `ADMIN`).
+
+El frontend no incluye catálogo, pedidos, inventario, categorías, proveedores, reseñas, reposición ni estadísticas: esas operaciones se prueban con Swagger UI o Postman. No tiene pruebas automatizadas propias; los 175 tests son del backend.
+
+---
 
 ## 📐 Diagramas
 
@@ -1596,7 +1629,7 @@ Si el login falla cinco veces, `LoginAttemptService` bloquea la cuenta 15 minuto
 - ✅ Datos de demostración: 20 clientes, 5 trabajadores, 6 categorías, 10 proveedores, 18 productos validados con Icecat, 10 reseñas, 5 pedidos y 3 reposiciones; seed `dev` idempotente y opt-in.
 - ✅ Docker/Compose: `Dockerfile` multi-stage, `.dockerignore`, MySQL 8, MongoDB 7, healthchecks, volúmenes, app en `prod` y seed one-shot en `dev`.
 
-### ❌ Pendiente para la entrega final
+### ❌ Fuera del alcance de la versión entregada
 
 - ❌ Endurecimiento del servicio de correo: plantillas transaccionales, reintentos y aislamiento de fallos.
 - ❌ Reautenticación, rate limiting distribuido, rotación de secretos y auditoría de accesos.
@@ -1606,9 +1639,12 @@ Si el login falla cinco veces, `LoginAttemptService` bloquea la cuenta 15 minuto
 - ❌ Informes y exportación de datos.
 - ❌ Auditoría de cambios y notificaciones automáticas.
 - ❌ Pasarela de pago y seguimiento de envíos.
+- ❌ Ajuste manual de stock atómico (hoy es lectura-modificación-escritura).
+- ❌ Protección contra desactivar o degradar al último `ADMIN` activo.
+- ❌ Perfil propio del `TRABAJADOR` (no existe `/api/empleados/me`; sus datos los gestiona el `ADMIN`).
 
-> Estas funcionalidades no forman parte de la versión entregada actualmente;
-> se incorporarán a la entrega final o se pospondrán a versiones posteriores.
+> Estas funcionalidades no forman parte de la versión entregada (`V1.0_EntregaFinal`)
+> y quedan como líneas futuras.
 
 ---
 
